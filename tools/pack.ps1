@@ -1,1 +1,1 @@
-.\nuget.exe pack ".\PhotinoX.Native.nuspec" -Version 5.5.2 -NonInteractive
+.\nuget.exe pack ".\PhotinoX.Native.nuspec" -Version 5.6.0 -NonInteractive
