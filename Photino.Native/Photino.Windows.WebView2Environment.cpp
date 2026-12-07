@@ -107,7 +107,7 @@ void WebView2EnvironmentCache::Clear() noexcept
     // Release COM references outside the lock.
     decltype(environments_) released;
     {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         released.swap(environments_);
     }
 }
@@ -119,7 +119,7 @@ WebView2EnvironmentCache::Result WebView2EnvironmentCache::TryGet(
 {
     environment.Reset();
 
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
 
     auto it = environments_.find(sharingKey);
     if (it == environments_.end())
@@ -150,7 +150,7 @@ WebView2EnvironmentCache::Result WebView2EnvironmentCache::Store(
     if (!createdEnvironment)
         return Result::Conflict;
 
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
 
     auto it = environments_.find(sharingKey);
     if (it == environments_.end())

@@ -38,7 +38,7 @@ namespace
         record->callback(record->state);
 
         {
-            std::lock_guard guard(record->mutex);
+            std::scoped_lock guard(record->mutex);
             record->completed = true;
             record->completionNotifier.notify_one();
         }
@@ -50,7 +50,7 @@ namespace
         assert(record);
 
         {
-            std::lock_guard guard(record->mutex);
+            std::scoped_lock guard(record->mutex);
             record->canceled = true;
             record->completed = true;
             record->completionNotifier.notify_one();
@@ -336,7 +336,7 @@ bool PhotinoApplication::BeginInvoke(InvokeStateCallback callback, ReleaseStateC
 
     try
     {
-        std::lock_guard lock(pendingInvokesMutex_);
+        std::scoped_lock lock(pendingInvokesMutex_);
 
         if (!IsRunning() || IsShuttingDown())
             return false;
@@ -364,7 +364,7 @@ void PhotinoApplication::ProcessPendingInvokes() noexcept
     std::deque<PendingInvoke> pendingInvokes;
 
     {
-        std::lock_guard lock(pendingInvokesMutex_);
+        std::scoped_lock lock(pendingInvokesMutex_);
         pendingInvokes.swap(pendingInvokes_);
     }
 
@@ -389,7 +389,7 @@ void PhotinoApplication::RequestPendingInvokes() noexcept
 {
     bool hasPendingInvokes;
     {
-        std::lock_guard lock(pendingInvokesMutex_);
+        std::scoped_lock lock(pendingInvokesMutex_);
         hasPendingInvokes = !pendingInvokes_.empty();
     }
 
@@ -401,7 +401,7 @@ void PhotinoApplication::ReleasePendingInvokes() noexcept
 {
     std::deque<PendingInvoke> pendingInvokes;
     {
-        std::lock_guard lock(pendingInvokesMutex_);
+        std::scoped_lock lock(pendingInvokesMutex_);
         pendingInvokes.swap(pendingInvokes_);
     }
 
