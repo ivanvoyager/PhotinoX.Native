@@ -18,11 +18,32 @@
 #include <algorithm>
 #include <atomic>
 #include <cassert>
+#include <cstdio>
 #include <memory>
 #include <mutex>
 #include <vector>
 
 using namespace PhotinoX::Native;
+
+namespace
+{
+    // Temporary diagnostics for the native menu work: shows when the default
+    // application menu is (or is not) applied and whether NSApp already exists.
+    void LogMenuStage(const char* stage)
+    {
+        NSMenu* mainMenu = [NSApp mainMenu];
+
+        std::fprintf(
+            stderr,
+            "PhotinoX:menu: %s | threadIsMain=%d | NSApp=%p | NSApp.mainMenu=%s | topLevelItems=%ld\n",
+            stage,
+            [NSThread isMainThread] ? 1 : 0,
+            (__bridge void*)NSApp,
+            mainMenu ? "set" : "null",
+            mainMenu ? static_cast<long>([mainMenu numberOfItems]) : 0L);
+        std::fflush(stderr);
+    }
+}
 
 //Creates an instance of the 'application' under which, all windows will run
 //Only called once!
@@ -36,6 +57,8 @@ void Photino::Register()
     std::call_once(flag, [] {
         @autoreleasepool
         {
+            LogMenuStage("Register: entered");
+
             NSString* appName = [[NSProcessInfo processInfo] processName];
 
             NSMenu* mainMenu = [[[NSMenu alloc] init] autorelease];
@@ -93,8 +116,19 @@ void Photino::Register()
                 keyEquivalent:@"q"] autorelease];
             [mainSubMenu addItem:quitMenuItem];
 
+            if (!NSApp)
+            {
+                std::fprintf(
+                    stderr,
+                    "PhotinoX:menu: WARNING NSApplication is nil at Register(); [NSApp setMainMenu:] will be ignored.\n");
+                std::fflush(stderr);
+            }
+
+            LogMenuStage("Register: before setMainMenu");
+
             [NSApp setMainMenu:mainMenu];
 
+            LogMenuStage("Register: after setMainMenu");
         }
     });
 }

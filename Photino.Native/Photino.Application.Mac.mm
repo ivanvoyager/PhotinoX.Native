@@ -12,6 +12,7 @@
 
 #include <cassert>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 
 using namespace PhotinoX::Native;
@@ -28,6 +29,14 @@ PhotinoApplication::PhotinoApplication() : platform_(std::make_unique<MacApplica
     NSApplication* application = [NSApplication sharedApplication];
     [application setDelegate:platform_->appDelegate];
     [application setActivationPolicy:NSApplicationActivationPolicyRegular];
+
+    // Temporary diagnostics for the native menu work.
+    std::fprintf(
+        stderr,
+        "PhotinoX:menu: application created | NSApp=%p | NSApp.mainMenu=%p\n",
+        (__bridge void*)NSApp,
+        (__bridge void*)[NSApp mainMenu]);
+    std::fflush(stderr);
 }
 
 PhotinoApplication::~PhotinoApplication()
@@ -91,7 +100,18 @@ int PhotinoApplication::RunCore() noexcept
 
     @autoreleasepool
     {
+        // Temporary diagnostics for the native menu work.
+        NSMenu* mainMenu = [NSApp mainMenu];
+        std::fprintf(
+            stderr,
+            "PhotinoX:menu: RunCore before [NSApp run] | NSApp=%p | NSApp.mainMenu=%s | topLevelItems=%ld\n",
+            (__bridge void*)NSApp,
+            mainMenu ? "set" : "null",
+            mainMenu ? static_cast<long>([mainMenu numberOfItems]) : 0L);
+        std::fflush(stderr);
+
         [NSApp run];
+
         return exitCode_.load(std::memory_order_acquire);
     }
 }
