@@ -52,11 +52,13 @@ namespace
             waitInfo->callback(waitInfo->state);
 
         {
+            // Notify under the lock: waitInfo lives on the waiter's stack and may be
+            // destroyed as soon as isCompleted is observed. A late notify would touch
+            // reused stack memory (see tryphotino/photino.Native#186).
             std::lock_guard guard(waitInfo->mutex);
             waitInfo->isCompleted = true;
+            waitInfo->completionNotifier.notify_one();
         }
-
-        waitInfo->completionNotifier.notify_one();
         return G_SOURCE_REMOVE;
     }
 
