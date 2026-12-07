@@ -140,7 +140,7 @@ namespace
         DeleteNotificationState(state);
     }
 
-    void OnNotificationActionInvoked(NotifyNotification* notification, char* action, gpointer data)
+    void OnNotificationActionInvoked([[maybe_unused]] NotifyNotification* notification, char* action, gpointer data)
     {
         auto state = static_cast<LinuxNotificationState*>(data);
         if (!state || !state->app)
