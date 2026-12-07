@@ -18,7 +18,6 @@ using namespace WinToastLib;
 namespace
 {
     constexpr wchar_t ApplicationWindowClassName[] = L"PhotinoXApplicationWindow";
-    constexpr UINT WM_PHOTINO_INVOKE = WM_APP + 1;
     constexpr UINT WM_PHOTINO_DISPATCH = WM_APP + 2;
     constexpr UINT WM_PHOTINO_SHUTDOWN = WM_APP + 3;
 
@@ -50,18 +49,6 @@ namespace
                 PhotinoApplication::Instance().NotifySessionEnding();
             }
             return 0;
-        }
-
-        case WM_PHOTINO_INVOKE:
-        {
-            auto callback = reinterpret_cast<InvokeStateCallback>(wParam);
-            assert(callback);
-
-            if (!callback)
-                return FALSE;
-
-            callback(reinterpret_cast<void*>(lParam));
-            return TRUE;
         }
 
         case WM_PHOTINO_DISPATCH:
@@ -209,29 +196,6 @@ void PhotinoApplication::RequestShutdownCore(int exitCode, bool force) noexcept
 void PhotinoApplication::CompleteShutdownCore(int exitCode) noexcept
 {
     PostQuitMessage(exitCode);
-}
-
-bool PhotinoApplication::Invoke(InvokeStateCallback callback, void* state) const
-{
-    assert(callback);
-
-    if (!callback || IsShuttingDown())
-        return false;
-
-    if (CheckAccess())
-    {
-        callback(state);
-        return true;
-    }
-
-    if (!IsRunning())
-        return false;
-
-    HWND messageWindow = g_messageWindow.load(std::memory_order_acquire);
-    if (!messageWindow || !IsWindow(messageWindow))
-        return false;
-
-    return SendMessageW(messageWindow, WM_PHOTINO_INVOKE, reinterpret_cast<WPARAM>(callback), reinterpret_cast<LPARAM>(state)) == TRUE;
 }
 
 void PhotinoApplication::RequestPendingInvokesCore() noexcept

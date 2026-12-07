@@ -7,7 +7,9 @@
 
 #include <algorithm>
 #include <cassert>
+#include <condition_variable>
 #include <cstdlib>
+#include <new>
 #include <stdexcept>
 
 using namespace PhotinoX::Native;
@@ -15,6 +17,42 @@ using namespace PhotinoX::Native;
 namespace
 {
     thread_local bool g_hasDispatcherAccess = false;
+
+    struct SyncInvokeRecord final
+    {
+        InvokeStateCallback callback = nullptr;
+        void* state = nullptr;
+        std::mutex mutex;
+        std::condition_variable completionNotifier;
+        bool completed = false;
+        bool canceled = false;
+    };
+
+    // The waiting thread owns the record and deletes it once completed is observed,
+    // so signalling must be this thread's last access to it: the waiter can only
+    // wake up after the mutex below is released (see tryphotino/photino.Native#186).
+    void RunSyncInvoke(void* data)
+    {
+        auto record = static_cast<SyncInvokeRecord*>(data);
+        assert(record);
+
+        record->callback(record->state);
+
+        std::lock_guard guard(record->mutex);
+        record->completed = true;
+        record->completionNotifier.notify_one();
+    }
+
+    void ReleaseSyncInvoke(void* data)
+    {
+        auto record = static_cast<SyncInvokeRecord*>(data);
+        assert(record);
+
+        std::lock_guard guard(record->mutex);
+        record->canceled = true;
+        record->completed = true;
+        record->completionNotifier.notify_one();
+    }
 }
 
 PhotinoApplication& PhotinoApplication::Instance()
@@ -253,6 +291,48 @@ void PhotinoApplication::CompleteShutdown() noexcept
 bool PhotinoApplication::CheckAccess() const noexcept
 {
     return g_hasDispatcherAccess;
+}
+
+bool PhotinoApplication::Invoke(InvokeStateCallback callback, void* state)
+{
+    assert(callback);
+
+    if (!callback || IsShuttingDown())
+        return false;
+
+    if (CheckAccess())
+    {
+        callback(state);
+        return true;
+    }
+
+    auto record = new (std::nothrow) SyncInvokeRecord{callback, state};
+
+    if (!record)
+        return false;
+
+    if (!BeginInvoke(RunSyncInvoke, ReleaseSyncInvoke, record))
+    {
+        delete record;
+        return false;
+    }
+
+    bool succeeded;
+
+    {
+        std::unique_lock lock(record->mutex);
+
+        record->completionNotifier.wait(lock, [record]
+        {
+            return record->completed;
+        });
+
+        succeeded = !record->canceled;
+    }
+
+    delete record;
+
+    return succeeded;
 }
 
 bool PhotinoApplication::BeginInvoke(InvokeStateCallback callback, ReleaseStateCallback release, void* state) noexcept

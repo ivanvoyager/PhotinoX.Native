@@ -132,7 +132,7 @@ namespace PhotinoX::Native
 
         bool CheckAccess() const noexcept;
 
-        bool Invoke(InvokeStateCallback callback, void* state) const;
+        bool Invoke(InvokeStateCallback callback, void* state);
         bool BeginInvoke(InvokeStateCallback callback, ReleaseStateCallback release, void* state) noexcept;
         void ProcessPendingInvokes() noexcept;
 

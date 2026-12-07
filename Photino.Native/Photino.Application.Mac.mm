@@ -137,29 +137,6 @@ void PhotinoApplication::CompleteShutdownCore(int) noexcept
     StopApplicationLoop();
 }
 
-bool PhotinoApplication::Invoke(InvokeStateCallback callback, void* state) const
-{
-    assert(callback);
-
-    if (!callback || IsShuttingDown())
-        return false;
-
-    if (CheckAccess())
-    {
-        callback(state);
-        return true;
-    }
-
-    if (!IsRunning())
-        return false;
-
-    dispatch_sync(dispatch_get_main_queue(), ^{
-        callback(state);
-    });
-
-    return true;
-}
-
 void PhotinoApplication::RequestPendingInvokesCore() noexcept
 {
     PhotinoApplication* application = this;

@@ -7,10 +7,8 @@
 
 #include <algorithm>
 #include <cassert>
-#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
-#include <mutex>
 
 #include <glib.h>
 #include <gtk/gtk.h>
@@ -33,35 +31,6 @@ namespace PhotinoX::Native
 
 namespace
 {
-    struct InvokeWaitInfo
-    {
-        InvokeStateCallback callback = nullptr;
-        void* state = nullptr;
-        std::condition_variable completionNotifier;
-        std::mutex mutex;
-        bool isCompleted = false;
-    };
-
-    gboolean InvokeCallbackSync(gpointer data)
-    {
-        auto waitInfo = static_cast<InvokeWaitInfo*>(data);
-        if (!waitInfo)
-            return G_SOURCE_REMOVE;
-
-        if (waitInfo->callback)
-            waitInfo->callback(waitInfo->state);
-
-        {
-            // Notify under the lock: waitInfo lives on the waiter's stack and may be
-            // destroyed as soon as isCompleted is observed. A late notify would touch
-            // reused stack memory (see tryphotino/photino.Native#186).
-            std::lock_guard guard(waitInfo->mutex);
-            waitInfo->isCompleted = true;
-            waitInfo->completionNotifier.notify_one();
-        }
-        return G_SOURCE_REMOVE;
-    }
-
     gboolean ProcessPendingInvokesCallback(gpointer data)
     {
         auto application = static_cast<PhotinoApplication*>(data);
@@ -249,40 +218,6 @@ void PhotinoApplication::CompleteShutdownCore(int) noexcept
 {
     if (gtk_main_level() > 0)
         gtk_main_quit();
-}
-
-bool PhotinoApplication::Invoke(InvokeStateCallback callback, void* state) const
-{
-    assert(callback);
-
-    if (!callback || IsShuttingDown())
-        return false;
-
-    if (CheckAccess())
-    {
-        callback(state);
-        return true;
-    }
-
-    if (!IsRunning())
-        return false;
-
-    InvokeWaitInfo waitInfo{};
-    waitInfo.callback = callback;
-    waitInfo.state = state;
-
-    g_main_context_invoke_full(
-        g_main_context_default(),
-        G_PRIORITY_DEFAULT,
-        InvokeCallbackSync,
-        &waitInfo,
-        nullptr);
-
-    std::unique_lock lock(waitInfo.mutex);
-    waitInfo.completionNotifier.wait(lock, [&waitInfo]
-                                     { return waitInfo.isCompleted; });
-
-    return true;
 }
 
 void PhotinoApplication::RequestPendingInvokesCore() noexcept
