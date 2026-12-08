@@ -37,6 +37,11 @@ NSApplication* PhotinoX::Native::EnsureApplication()
     std::call_once(policyFlag, [application]
     {
         [application setActivationPolicy:NSApplicationActivationPolicyRegular];
+
+        // Photino windows are not tabbable: AppKit would otherwise add "Show Tab Bar",
+        // "Merge All Windows" and friends to the Window menu and let the user combine
+        // two PhotinoWindow instances into one NSWindow.
+        [NSWindow setAllowsAutomaticWindowTabbing:NO];
     });
 
     return application;
