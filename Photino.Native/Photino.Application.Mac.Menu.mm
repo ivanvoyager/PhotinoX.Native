@@ -8,8 +8,12 @@
 
 #include <atomic>
 #include <cassert>
+#include <cctype>
 #include <cstdlib>
+#include <cstring>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 using namespace PhotinoX::Native;
 
@@ -36,29 +40,85 @@ using namespace PhotinoX::Native;
 }
 @end
 
-// Scaffolding for model-driven menu items. Nothing is attached to it yet: standard
-// items keep a nil target so AppKit validates them through the responder chain.
-// On the ABI stage custom items will point here (target = dispatcher,
-// action = handleMenuItem:) and report their tag/commandId; validateMenuItem: then
-// becomes the place for enabled/checked state instead of rebuilding the menu.
+// Target of the items that come from the menu model. AppKit roles keep a nil target and
+// are validated through the responder chain; model items point here, so the dispatcher
+// is the one place that reports their state and forwards the invocation to the caller.
 @interface PhotinoMenuItemDispatcher : NSObject
 - (void)handleMenuItem:(NSMenuItem*)sender;
 - (BOOL)validateMenuItem:(NSMenuItem*)item;
 @end
 
+namespace
+{
+    // Subscription installed through PhotinoApplication_SetMenuItemInvokedCallback.
+    // Main thread only: written from the export, read from PhotinoMenuItemDispatcher.
+    struct MenuInvokedCallbackState final
+    {
+        PhotinoMenuItemInvokedCallback callback = nullptr;
+        void* state = nullptr;
+    };
+
+    MenuInvokedCallbackState& MenuInvokedCallback()
+    {
+        static MenuInvokedCallbackState value;
+        return value;
+    }
+
+    // Per-item state of the model-driven menu: NSMenuItem.tag carries the commandId, so
+    // everything else the dispatcher needs is looked up by it.
+    struct CustomMenuItemInfo final
+    {
+        bool enabled = true;
+        PhotinoMenuItemRole role = PhotinoMenuItemRole::None;
+    };
+
+    std::unordered_map<int32_t, CustomMenuItemInfo>& CustomMenuItemInfos()
+    {
+        static std::unordered_map<int32_t, CustomMenuItemInfo> value;
+        return value;
+    }
+
+    // One dispatcher for the process lifetime; it carries no per-menu state.
+    PhotinoMenuItemDispatcher* MenuItemDispatcher()
+    {
+        static PhotinoMenuItemDispatcher* dispatcher = [[PhotinoMenuItemDispatcher alloc] init];
+        return dispatcher;
+    }
+}
+
 @implementation PhotinoMenuItemDispatcher
 - (void)handleMenuItem:(NSMenuItem*)sender
 {
-    // Intentionally empty: enabled/checked state will be applied to the model here.
-    (void)sender;
+    const auto& infos = CustomMenuItemInfos();
+    const auto found = infos.find(static_cast<int32_t>(sender.tag));
+    if (found == infos.end())
+        return;
+
+    if (found->second.role != PhotinoMenuItemRole::None)
+    {
+        // Web view roles are executed by the framework, not by AppKit. Their actions land
+        // together with the web view access; AppKit roles never reach the dispatcher
+        // because they keep a nil target.
+        return;
+    }
+
+    MenuInvokedCallbackState& subscription = MenuInvokedCallback();
+    if (!subscription.callback)
+        return;
+
+    subscription.callback(subscription.state, nullptr, static_cast<int32_t>(sender.tag));
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem*)item
 {
-    // Every item is available until the model provides its state.
-    (void)item;
+    const auto& infos = CustomMenuItemInfos();
+    const auto found = infos.find(static_cast<int32_t>(item.tag));
 
-    return YES;
+    // Items outside the model (there are none today) stay available.
+    if (found == infos.end())
+        return YES;
+
+    return found->second.enabled ? YES : NO;
 }
 @end
 
@@ -81,6 +141,20 @@ namespace
     DefaultMenuState& MenuState()
     {
         static DefaultMenuState state;
+        return state;
+    }
+
+    // Set while a menu built from the model owns the menu bar. The default menu is
+    // installed from the window constructor, which can run after SetMainMenu has already
+    // been called, so it must not replace a custom menu.
+    struct CustomMenuState final
+    {
+        bool applied = false;
+    };
+
+    CustomMenuState& CustomMenu()
+    {
+        static CustomMenuState state;
         return state;
     }
 
@@ -140,6 +214,557 @@ namespace
         return submenu;
     }
 
+    // ---- shortcuts ---------------------------------------------------------------
+
+    char LowerAscii(char value)
+    {
+        if (value >= 'A' && value <= 'Z')
+            return static_cast<char>(value - 'A' + 'a');
+
+        return value;
+    }
+
+    bool EqualsAsciiIgnoreCase(const std::string& value, const char* literal)
+    {
+        const size_t length = std::strlen(literal);
+        if (value.size() != length)
+            return false;
+
+        for (size_t index = 0; index < length; ++index)
+        {
+            if (LowerAscii(value[index]) != LowerAscii(literal[index]))
+                return false;
+        }
+
+        return true;
+    }
+
+    // One printable character that needs no Shift on the US layout.
+    bool IsAllowedShortcutCharacter(char value)
+    {
+        if (value >= 'a' && value <= 'z')
+            return true;
+        if (value >= '0' && value <= '9')
+            return true;
+
+        switch (value)
+        {
+            case '`': case '-': case '=': case '[': case ']': case '\\':
+            case ';': case '\'': case ',': case '.': case '/':
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // Closed list shared with the other backends, compared without regard to case.
+    bool IsNamedShortcut(const std::string& value)
+    {
+        static const char* const names[] = {
+            "enter", "tab", "escape", "space", "backspace", "delete", "insert",
+            "left", "right", "up", "down", "home", "end", "pageup", "pagedown",
+            "plus", "minus",
+        };
+
+        for (const char* name : names)
+        {
+            if (EqualsAsciiIgnoreCase(value, name))
+                return true;
+        }
+
+        if (value.size() >= 2 && LowerAscii(value[0]) == 'f')
+        {
+            int number = 0;
+            for (size_t index = 1; index < value.size(); ++index)
+            {
+                if (value[index] < '0' || value[index] > '9')
+                    return false;
+
+                number = (number * 10) + (value[index] - '0');
+                if (number > 24)
+                    return false;
+            }
+
+            return number >= 1;
+        }
+
+        return false;
+    }
+
+    bool IsValidShortcut(Utf8String key)
+    {
+        if (!key || *key == '\0')
+            return true;
+
+        const std::string value(key);
+        if (value.size() == 1)
+            return IsAllowedShortcutCharacter(LowerAscii(value[0]));
+
+        return IsNamedShortcut(value);
+    }
+
+    NSString* CharacterString(unichar value)
+    {
+        return [NSString stringWithCharacters:&value length:1];
+    }
+
+    // nil when the key is valid for the contract but has no macOS equivalent (Insert).
+    NSString* ShortcutKeyEquivalent(Utf8String key)
+    {
+        if (!key || *key == '\0')
+            return nil;
+
+        const std::string value(key);
+        if (value.size() == 1)
+            return [NSString stringWithFormat:@"%c", LowerAscii(value[0])];
+
+        if (EqualsAsciiIgnoreCase(value, "enter")) return @"\r";
+        if (EqualsAsciiIgnoreCase(value, "tab")) return @"\t";
+        if (EqualsAsciiIgnoreCase(value, "escape")) return CharacterString(0x1B);
+        if (EqualsAsciiIgnoreCase(value, "space")) return @" ";
+        if (EqualsAsciiIgnoreCase(value, "backspace")) return CharacterString(NSBackspaceCharacter);
+        if (EqualsAsciiIgnoreCase(value, "delete")) return CharacterString(NSDeleteCharacter);
+        if (EqualsAsciiIgnoreCase(value, "left")) return CharacterString(NSLeftArrowFunctionKey);
+        if (EqualsAsciiIgnoreCase(value, "right")) return CharacterString(NSRightArrowFunctionKey);
+        if (EqualsAsciiIgnoreCase(value, "up")) return CharacterString(NSUpArrowFunctionKey);
+        if (EqualsAsciiIgnoreCase(value, "down")) return CharacterString(NSDownArrowFunctionKey);
+        if (EqualsAsciiIgnoreCase(value, "home")) return CharacterString(NSHomeFunctionKey);
+        if (EqualsAsciiIgnoreCase(value, "end")) return CharacterString(NSEndFunctionKey);
+        if (EqualsAsciiIgnoreCase(value, "pageup")) return CharacterString(NSPageUpFunctionKey);
+        if (EqualsAsciiIgnoreCase(value, "pagedown")) return CharacterString(NSPageDownFunctionKey);
+        if (EqualsAsciiIgnoreCase(value, "plus")) return @"+";
+        if (EqualsAsciiIgnoreCase(value, "minus")) return @"-";
+
+        if (value.size() >= 2 && LowerAscii(value[0]) == 'f')
+        {
+            const int number = std::atoi(value.c_str() + 1);
+            if (number >= 1 && number <= 24)
+                return CharacterString(static_cast<unichar>(NSF1FunctionKey + number - 1));
+        }
+
+        return nil;
+    }
+
+    NSEventModifierFlags ShortcutModifierFlags(PhotinoMenuShortcutModifiers modifiers)
+    {
+        NSEventModifierFlags flags = 0;
+
+        if (HasModifier(modifiers, PhotinoMenuShortcutModifiers::Primary))
+            flags |= NSEventModifierFlagCommand;
+        if (HasModifier(modifiers, PhotinoMenuShortcutModifiers::Meta))
+            flags |= NSEventModifierFlagCommand;
+        if (HasModifier(modifiers, PhotinoMenuShortcutModifiers::Control))
+            flags |= NSEventModifierFlagControl;
+        if (HasModifier(modifiers, PhotinoMenuShortcutModifiers::Alt))
+            flags |= NSEventModifierFlagOption;
+        if (HasModifier(modifiers, PhotinoMenuShortcutModifiers::Shift))
+            flags |= NSEventModifierFlagShift;
+
+        return flags;
+    }
+
+    // ---- roles -------------------------------------------------------------------
+
+    bool IsFrameworkRole(PhotinoMenuItemRole role)
+    {
+        switch (role)
+        {
+            case PhotinoMenuItemRole::Reload:
+            case PhotinoMenuItemRole::ToggleDevTools:
+            case PhotinoMenuItemRole::ZoomIn:
+            case PhotinoMenuItemRole::ZoomOut:
+            case PhotinoMenuItemRole::ResetZoom:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // nil for framework roles and for None: those are handled by the dispatcher.
+    SEL AppKitRoleSelector(PhotinoMenuItemRole role)
+    {
+        switch (role)
+        {
+            case PhotinoMenuItemRole::About: return @selector(showAboutPanel:);
+            case PhotinoMenuItemRole::Quit: return @selector(terminate:);
+            case PhotinoMenuItemRole::Hide: return @selector(hide:);
+            case PhotinoMenuItemRole::HideOthers: return @selector(hideOtherApplications:);
+            case PhotinoMenuItemRole::ShowAll: return @selector(unhideAllApplications:);
+            case PhotinoMenuItemRole::BringAllToFront: return @selector(arrangeInFront:);
+            case PhotinoMenuItemRole::Undo: return @selector(undo:);
+            case PhotinoMenuItemRole::Redo: return @selector(redo:);
+            case PhotinoMenuItemRole::Cut: return @selector(cut:);
+            case PhotinoMenuItemRole::Copy: return @selector(copy:);
+            case PhotinoMenuItemRole::Paste: return @selector(paste:);
+            case PhotinoMenuItemRole::Delete: return @selector(delete:);
+            case PhotinoMenuItemRole::SelectAll: return @selector(selectAll:);
+            case PhotinoMenuItemRole::MinimizeWindow: return @selector(performMiniaturize:);
+            case PhotinoMenuItemRole::CloseWindow: return @selector(performClose:);
+            case PhotinoMenuItemRole::ToggleFullScreen: return @selector(toggleFullScreen:);
+            default: return nil;
+        }
+    }
+
+    struct RoleShortcut final
+    {
+        const char* Key = nullptr;
+        PhotinoMenuShortcutModifiers Modifiers = PhotinoMenuShortcutModifiers::None;
+    };
+
+    // Defaults from the plan. ToggleFullScreen has none on macOS: the system already adds
+    // "Enter Full Screen" with ⌃⌘F to the Window menu, and a duplicate key equivalent
+    // would make the choice depend on the order of the menus.
+    RoleShortcut DefaultRoleShortcut(PhotinoMenuItemRole role)
+    {
+        switch (role)
+        {
+            case PhotinoMenuItemRole::Quit:
+                return {"q", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::Undo:
+                return {"z", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::Redo:
+                return {"z", PhotinoMenuShortcutModifiers::Primary | PhotinoMenuShortcutModifiers::Shift};
+            case PhotinoMenuItemRole::Cut:
+                return {"x", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::Copy:
+                return {"c", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::Paste:
+                return {"v", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::SelectAll:
+                return {"a", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::CloseWindow:
+                return {"w", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::Reload:
+                return {"r", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::ToggleDevTools:
+                return {"i", PhotinoMenuShortcutModifiers::Primary | PhotinoMenuShortcutModifiers::Alt};
+            default:
+                return {};
+        }
+    }
+
+    // ---- default application menu ------------------------------------------------
+
+    struct DefaultAppMenuItems final
+    {
+        NSMenuItem* About = nil;
+        NSMenuItem* Hide = nil;
+        NSMenuItem* Quit = nil;
+    };
+
+    // Application menu in the HIG order. outItems is optional: the caller needs the item
+    // pointers only to retitle them when the application name changes.
+    NSMenu* BuildDefaultAppMenu(NSString* appName, DefaultAppMenuItems* outItems = nullptr)
+    {
+        NSMenu* appMenu = [[[NSMenu alloc] initWithTitle:appName] autorelease];
+
+        NSMenuItem* aboutItem = AddItem(appMenu, [@"About " stringByAppendingString:appName], @selector(showAboutPanel:));
+        [aboutItem setTarget:AboutPanelAction()];
+
+        AddSeparator(appMenu);
+        NSMenuItem* hideItem = AddItem(appMenu, [@"Hide " stringByAppendingString:appName], @selector(hide:), @"h");
+
+        NSMenuItem* hideOthersItem = AddItem(appMenu, @"Hide Others", @selector(hideOtherApplications:), @"h");
+        [hideOthersItem setKeyEquivalentModifierMask:NSEventModifierFlagCommand | NSEventModifierFlagOption];
+
+        AddItem(appMenu, @"Show All", @selector(unhideAllApplications:));
+
+        AddSeparator(appMenu);
+        NSMenuItem* quitItem = AddItem(appMenu, [@"Quit " stringByAppendingString:appName], @selector(terminate:), @"q");
+
+        if (outItems)
+        {
+            outItems->About = aboutItem;
+            outItems->Hide = hideItem;
+            outItems->Quit = quitItem;
+        }
+
+        return appMenu;
+    }
+
+    // ---- validation ---------------------------------------------------------------
+
+    // Full check before anything is built: a rejected tree must leave the menu on screen
+    // untouched, so this function has no side effects at all.
+    bool ValidateMenuTree(const PhotinoMenuItemInitParams* items, int32_t count)
+    {
+        if (count < 0)
+            return false;
+        if (count > 0 && !items)
+            return false;
+
+        std::unordered_map<int32_t, int32_t> commandIds;
+        std::unordered_map<std::string, int32_t> ids;
+        int32_t appMenuCount = 0;
+        int32_t windowMenuCount = 0;
+        int32_t helpMenuCount = 0;
+
+        for (int32_t index = 0; index < count; ++index)
+        {
+            const PhotinoMenuItemInitParams& item = items[index];
+
+            if (item.Size != static_cast<int32_t>(sizeof(PhotinoMenuItemInitParams)))
+                return false;
+            if (item.AbiVersion != PhotinoMenuItemInitParams::NativeAbiVersion)
+                return false;
+
+            if (item.ParentIndex < -1 || item.ParentIndex >= index)
+                return false;
+            if (item.ParentIndex >= 0 && items[item.ParentIndex].Type != PhotinoMenuItemType::Submenu)
+                return false;
+
+            switch (item.Type)
+            {
+                case PhotinoMenuItemType::Separator:
+                {
+                    if (item.Role != PhotinoMenuItemRole::None)
+                        return false;
+                    if (item.CommandId != 0)
+                        return false;
+                    if (item.Id && *item.Id)
+                        return false;
+                    if (item.Text && *item.Text)
+                        return false;
+                    if (item.ShortcutKey && *item.ShortcutKey)
+                        return false;
+
+                    break;
+                }
+
+                case PhotinoMenuItemType::Submenu:
+                {
+                    // Submenus have no command of their own; the id identifies the node for
+                    // runtime updates and has to stay unique. The text becomes the menu bar
+                    // title, so it is required even for the container macOS retitles.
+                    if (item.CommandId != 0)
+                        return false;
+                    if (!item.Text || *item.Text == '\0')
+                        return false;
+                    if (!item.Id || *item.Id == '\0')
+                        return false;
+                    if (!ids.emplace(item.Id, index).second)
+                        return false;
+                    if (item.ShortcutKey && *item.ShortcutKey)
+                        return false;
+
+                    if (!IsContainerRole(item.Role))
+                    {
+                        if (item.Role != PhotinoMenuItemRole::None)
+                            return false;
+
+                        break;
+                    }
+
+                    if (item.ParentIndex != -1)
+                        return false;
+
+                    switch (item.Role)
+                    {
+                        case PhotinoMenuItemRole::AppMenu: ++appMenuCount; break;
+                        case PhotinoMenuItemRole::WindowMenu: ++windowMenuCount; break;
+                        case PhotinoMenuItemRole::HelpMenu: ++helpMenuCount; break;
+                        default: return false;
+                    }
+
+                    if (appMenuCount > 1 || windowMenuCount > 1 || helpMenuCount > 1)
+                        return false;
+
+                    break;
+                }
+
+                case PhotinoMenuItemType::Command:
+                {
+                    if (IsContainerRole(item.Role))
+                        return false;
+                    if (item.CommandId < 1 || item.CommandId > 65535)
+                        return false;
+                    if (!commandIds.emplace(item.CommandId, index).second)
+                        return false;
+                    if (!item.Id || *item.Id == '\0')
+                        return false;
+                    if (!ids.emplace(item.Id, index).second)
+                        return false;
+                    if (!IsValidShortcut(item.ShortcutKey))
+                        return false;
+
+                    // The title always comes from the model; an empty one would be an
+                    // invisible item.
+                    if (!item.Text || *item.Text == '\0')
+                        return false;
+
+                    break;
+                }
+
+                default:
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    // ---- building from the model ---------------------------------------------------
+
+    NSMenuItem* CreateModelItem(const PhotinoMenuItemInitParams& item)
+    {
+        if (item.Type == PhotinoMenuItemType::Separator)
+            return [NSMenuItem separatorItem];
+
+        NSString* const text = item.Text && *item.Text ? ToNSString(ToPlatformString(item.Text)) : @"";
+
+        if (item.Type == PhotinoMenuItemType::Submenu)
+        {
+            NSMenuItem* menuItem = [[[NSMenuItem alloc] initWithTitle:text action:nil keyEquivalent:@""] autorelease];
+            [menuItem setSubmenu:[[[NSMenu alloc] initWithTitle:text] autorelease]];
+
+            return menuItem;
+        }
+
+        NSString* const title = text;
+
+        NSString* keyEquivalent = ShortcutKeyEquivalent(item.ShortcutKey);
+        PhotinoMenuShortcutModifiers modifiers = item.ShortcutModifiers;
+
+        if (!item.ShortcutKey || *item.ShortcutKey == '\0')
+        {
+            const RoleShortcut roleShortcut = DefaultRoleShortcut(item.Role);
+            if (roleShortcut.Key)
+            {
+                keyEquivalent = ShortcutKeyEquivalent(roleShortcut.Key);
+                modifiers = roleShortcut.Modifiers;
+            }
+        }
+
+        SEL action = nil;
+        id target = nil;
+        bool enabled = item.Enabled;
+
+        if (item.Role == PhotinoMenuItemRole::None || IsFrameworkRole(item.Role))
+        {
+            action = @selector(handleMenuItem:);
+            target = MenuItemDispatcher();
+
+            // ToggleDevTools has no macOS implementation in v1: WKWebView cannot open the
+            // Web Inspector programmatically, so the item is created disabled instead of
+            // pretending to work.
+            if (item.Role == PhotinoMenuItemRole::ToggleDevTools)
+                enabled = false;
+        }
+        else
+        {
+            action = AppKitRoleSelector(item.Role);
+            target = item.Role == PhotinoMenuItemRole::About ? (id)AboutPanelAction() : nil;
+        }
+
+        NSMenuItem* menuItem = [[[NSMenuItem alloc] initWithTitle:title
+                                                          action:action
+                                                   keyEquivalent:keyEquivalent ? keyEquivalent : @""] autorelease];
+        [menuItem setTarget:target];
+        [menuItem setTag:item.CommandId];
+        [menuItem setKeyEquivalentModifierMask:ShortcutModifierFlags(modifiers)];
+        [menuItem setState:item.Checked ? NSControlStateValueOn : NSControlStateValueOff];
+
+        if (target == MenuItemDispatcher())
+        {
+            // AppKit asks the dispatcher for the state of these items; for AppKit roles the
+            // responder chain owns it, so the model flag is ignored there.
+            CustomMenuItemInfos()[item.CommandId] = CustomMenuItemInfo{enabled, item.Role};
+            [menuItem setEnabled:enabled];
+        }
+
+        return menuItem;
+    }
+
+    // Builds the menu bar from the model. Returns nil only when a parent index points at a
+    // node without a submenu, which the validator already rejects.
+    NSMenu* BuildMenuTree(const PhotinoMenuItemInitParams* items, int32_t count, NSString* appName, NSMenu** windowMenu, NSMenu** helpMenu)
+    {
+        NSMenu* mainMenu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
+        std::vector<NSMenu*> submenus(static_cast<size_t>(count), nil);
+
+        *windowMenu = nil;
+        *helpMenu = nil;
+
+        // Top level first: the application menu is forced to the front, Help to the end,
+        // everything else keeps the order of the array.
+        int32_t appMenuIndex = -1;
+        int32_t helpMenuIndex = -1;
+
+        for (int32_t index = 0; index < count; ++index)
+        {
+            if (items[index].ParentIndex != -1)
+                continue;
+
+            if (items[index].Role == PhotinoMenuItemRole::AppMenu)
+                appMenuIndex = index;
+            else if (items[index].Role == PhotinoMenuItemRole::HelpMenu)
+                helpMenuIndex = index;
+        }
+
+        auto addTopLevelItem = [&](int32_t index)
+        {
+            if (index < 0)
+                return;
+
+            NSMenuItem* menuItem = CreateModelItem(items[index]);
+            [mainMenu addItem:menuItem];
+
+            if (items[index].Type == PhotinoMenuItemType::Submenu)
+                submenus[static_cast<size_t>(index)] = [menuItem submenu];
+        };
+
+        if (appMenuIndex >= 0)
+        {
+            addTopLevelItem(appMenuIndex);
+        }
+        else
+        {
+            // The application menu is part of every menu bar: without it the app loses About
+            // and Quit, so the default one is inserted when the model has none.
+            NSMenuItem* appItem = [[[NSMenuItem alloc] initWithTitle:appName action:nil keyEquivalent:@""] autorelease];
+            [appItem setSubmenu:BuildDefaultAppMenu(appName)];
+            [mainMenu addItem:appItem];
+        }
+
+        for (int32_t index = 0; index < count; ++index)
+        {
+            if (items[index].ParentIndex != -1 || index == appMenuIndex || index == helpMenuIndex)
+                continue;
+
+            addTopLevelItem(index);
+        }
+
+        addTopLevelItem(helpMenuIndex);
+
+        // Children in array order: preorder guarantees the parent exists by now.
+        for (int32_t index = 0; index < count; ++index)
+        {
+            const PhotinoMenuItemInitParams& item = items[index];
+            if (item.ParentIndex < 0)
+                continue;
+
+            NSMenu* parentMenu = submenus[static_cast<size_t>(item.ParentIndex)];
+            if (!parentMenu)
+                return nil;
+
+            NSMenuItem* menuItem = CreateModelItem(item);
+            [parentMenu addItem:menuItem];
+
+            if (item.Type == PhotinoMenuItemType::Submenu)
+                submenus[static_cast<size_t>(index)] = [menuItem submenu];
+        }
+
+        for (int32_t index = 0; index < count; ++index)
+        {
+            if (items[index].Role == PhotinoMenuItemRole::WindowMenu)
+                *windowMenu = submenus[static_cast<size_t>(index)];
+            else if (items[index].Role == PhotinoMenuItemRole::HelpMenu)
+                *helpMenu = submenus[static_cast<size_t>(index)];
+        }
+
+        return mainMenu;
+    }
+
     // Default application menu, macOS HIG layout: the application menu first, Edit
     // next, Window last. Help is not created while it has no items, and Preferences
     // is not offered until there is a handler.
@@ -182,22 +807,15 @@ namespace
     {
         NSMenu* mainMenu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
 
-        NSMenu* appMenu = AddSubmenu(mainMenu, appName);
-        MenuState().appItem = [mainMenu itemAtIndex:0];
+        NSMenuItem* appItem = [[[NSMenuItem alloc] initWithTitle:appName action:nil keyEquivalent:@""] autorelease];
+        DefaultAppMenuItems appMenuItems;
+        [appItem setSubmenu:BuildDefaultAppMenu(appName, &appMenuItems)];
+        [mainMenu addItem:appItem];
 
-        MenuState().aboutItem = AddItem(appMenu, [@"About " stringByAppendingString:appName], @selector(showAboutPanel:));
-        [MenuState().aboutItem setTarget:AboutPanelAction()];
-
-        AddSeparator(appMenu);
-        MenuState().hideItem = AddItem(appMenu, [@"Hide " stringByAppendingString:appName], @selector(hide:), @"h");
-
-        NSMenuItem* hideOthersItem = AddItem(appMenu, @"Hide Others", @selector(hideOtherApplications:), @"h");
-        [hideOthersItem setKeyEquivalentModifierMask:NSEventModifierFlagCommand | NSEventModifierFlagOption];
-
-        AddItem(appMenu, @"Show All", @selector(unhideAllApplications:));
-
-        AddSeparator(appMenu);
-        MenuState().quitItem = AddItem(appMenu, [@"Quit " stringByAppendingString:appName], @selector(terminate:), @"q");
+        MenuState().appItem = appItem;
+        MenuState().aboutItem = appMenuItems.About;
+        MenuState().hideItem = appMenuItems.Hide;
+        MenuState().quitItem = appMenuItems.Quit;
 
         NSMenu* editMenu = AddSubmenu(mainMenu, @"Edit");
         AddItem(editMenu, @"Undo", @selector(undo:), @"z");
@@ -261,6 +879,15 @@ void PhotinoX::Native::ApplyDefaultApplicationMenu(std::string_view applicationN
 
         NSString* appName = ResolveApplicationName(applicationName);
 
+        // A menu built from the model owns the menu bar. The default menu is installed from
+        // the window constructor, which can run after SetMainMenu has already been called,
+        // so remembering the name is all that is left to do here.
+        if (CustomMenu().applied)
+        {
+            MenuState().applicationName = [appName UTF8String];
+            return;
+        }
+
         if (MenuState().applied.load())
         {
             if (MenuState().applicationName == [appName UTF8String])
@@ -288,23 +915,12 @@ void PhotinoX::Native::ResetDefaultApplicationMenuState()
     MenuState().hideItem = nil;
     MenuState().quitItem = nil;
 
+    // A new run starts from the default menu, and the model items of the previous run are
+    // gone together with it.
+    CustomMenu().applied = false;
+    CustomMenuItemInfos().clear();
+
     SetAboutPanelApplicationName(nil);
-}
-
-namespace
-{
-    // Subscription used by PhotinoMenuItemDispatcher to report invocations to the caller.
-    struct MenuInvokedCallbackState final
-    {
-        PhotinoMenuItemInvokedCallback callback = nullptr;
-        void* state = nullptr;
-    };
-
-    MenuInvokedCallbackState& MenuInvokedCallback()
-    {
-        static MenuInvokedCallbackState value;
-        return value;
-    }
 }
 
 void PhotinoX::Native::SetMenuItemInvokedCallback(PhotinoMenuItemInvokedCallback callback, void* state)
@@ -315,12 +931,54 @@ void PhotinoX::Native::SetMenuItemInvokedCallback(PhotinoMenuItemInvokedCallback
 
 bool PhotinoX::Native::SetApplicationMenu(const PhotinoMenuItemInitParams* items, int32_t count)
 {
-    // Building the tree from the model lands with the next change. Until then the export
-    // reports "nothing applied", so a caller never believes a rejected tree is on screen.
-    (void)items;
-    (void)count;
+    assert([NSThread isMainThread]);
+    if (![NSThread isMainThread])
+        std::abort();
 
-    return false;
+    @autoreleasepool
+    {
+        // The menu can be installed before the application exists (the window constructor
+        // runs first), so the shared application is created here too.
+        EnsureApplication();
+
+        assert(NSApp);
+        if (!NSApp)
+            return false;
+
+        if (count == 0)
+        {
+            // Removing the custom menu puts the default one back, the same way a window
+            // without a menu falls back to the application menu.
+            const std::string applicationName = MenuState().applicationName;
+
+            ResetDefaultApplicationMenuState();
+            ApplyDefaultApplicationMenu(applicationName);
+
+            return true;
+        }
+
+        if (!ValidateMenuTree(items, count))
+            return false;
+
+        NSString* const appName = ResolveApplicationName(MenuState().applicationName);
+
+        NSMenu* windowMenu = nil;
+        NSMenu* helpMenu = nil;
+        NSMenu* mainMenu = BuildMenuTree(items, count, appName, &windowMenu, &helpMenu);
+        if (!mainMenu)
+            return false;
+
+        // Register first: AppKit reads the windows and help menus while the main menu is
+        // being installed, and nil clears a registration left by a previous tree.
+        [NSApp setWindowsMenu:windowMenu];
+        [NSApp setHelpMenu:helpMenu];
+        [NSApp setMainMenu:mainMenu];
+
+        MenuState().applied.store(false);
+        CustomMenu().applied = true;
+
+        return true;
+    }
 }
 
 bool PhotinoX::Native::SetWindowMenu(Photino* window, const PhotinoMenuItemInitParams* items, int32_t count)
