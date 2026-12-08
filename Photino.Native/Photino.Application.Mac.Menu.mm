@@ -81,6 +81,10 @@ namespace
         return value;
     }
 
+    // Defined with the menu model code below; declared here for the dispatcher.
+    Photino* KeyWindowPhotino();
+    void ExecuteFrameworkRole(PhotinoMenuItemRole role, Photino& window);
+
     // One dispatcher for the process lifetime; it carries no per-menu state.
     PhotinoMenuItemDispatcher* MenuItemDispatcher()
     {
@@ -99,9 +103,12 @@ namespace
 
     if (found->second.role != PhotinoMenuItemRole::None)
     {
-        // Web view roles are executed by the framework, not by AppKit. Their actions land
-        // together with the web view access; AppKit roles never reach the dispatcher
-        // because they keep a nil target.
+        // Web view roles have no selector to send, so the active window performs the action
+        // here. AppKit roles never reach the dispatcher because they keep a nil target.
+        Photino* window = KeyWindowPhotino();
+        if (window)
+            ExecuteFrameworkRole(found->second.role, *window);
+
         return;
     }
 
@@ -1006,11 +1013,8 @@ namespace
         }
     }
 
-    // The window that owns the menu bar right now, or nullptr when there is none: startup,
-    // the application is inactive, or the key window is not a Photino window.
-    Photino* KeyWindowPhotino()
+    Photino* PhotinoForWindow(NSWindow* window)
     {
-        NSWindow* window = [NSApp keyWindow];
         if (!window)
             return nullptr;
 
@@ -1019,6 +1023,18 @@ namespace
             return nullptr;
 
         return static_cast<WindowDelegate*>(delegate)->photino;
+    }
+
+    // The window that owns the menu bar right now, or nullptr when there is none. Before the
+    // run loop starts there is no key window yet, so the main window is the best candidate:
+    // that is the window the menu will belong to as soon as the application activates.
+    Photino* KeyWindowPhotino()
+    {
+        Photino* window = PhotinoForWindow([NSApp keyWindow]);
+        if (window)
+            return window;
+
+        return PhotinoForWindow([NSApp mainWindow]);
     }
 
     void ApplyMenuModel(const MenuModel& model)
@@ -1037,6 +1053,41 @@ namespace
         [NSApp setMainMenu:mainMenu];
 
         MenuState().applied.store(false);
+    }
+
+    void ExecuteFrameworkRole(PhotinoMenuItemRole role, Photino& window)
+    {
+        switch (role)
+        {
+            case PhotinoMenuItemRole::Reload:
+                window.ReloadWebView();
+                break;
+
+            case PhotinoMenuItemRole::ZoomIn:
+            {
+                int zoom = 100;
+                window.GetZoom(&zoom);
+                window.SetZoom(zoom + 10);
+                break;
+            }
+
+            case PhotinoMenuItemRole::ZoomOut:
+            {
+                int zoom = 100;
+                window.GetZoom(&zoom);
+                window.SetZoom(zoom - 10);
+                break;
+            }
+
+            case PhotinoMenuItemRole::ResetZoom:
+                window.SetZoom(100);
+                break;
+
+            default:
+                // ToggleDevTools is created disabled on macOS: WKWebView cannot open the Web
+                // Inspector programmatically, so this branch is unreachable by design.
+                break;
+        }
     }
 }
 

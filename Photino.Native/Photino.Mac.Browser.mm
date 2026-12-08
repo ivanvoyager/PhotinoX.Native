@@ -260,6 +260,15 @@ void Photino::SetZoom(int zoom)
     [platform_->webView setMagnification:newZoom];
 }
 
+void Photino::ReloadWebView() const
+{
+    if (!platform_->webView) return;
+
+    // No "first navigation" guard is needed here, unlike on Windows: WKWebView ignores
+    // reload while there is no document to reload.
+    [platform_->webView reload];
+}
+
 void Photino::GetDevToolsEnabled(bool* enabled) const
 {
     assert(enabled);

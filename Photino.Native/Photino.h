@@ -214,6 +214,10 @@ namespace PhotinoX::Native
         void* GetNSWindow() const noexcept;
         MacState& Platform() noexcept { return *platform_; }
         const MacState& Platform() const noexcept { return *platform_; }
+
+        // Reloads the web view content. Used by the Reload menu role; the managed API will
+        // call it later through the same method.
+        void ReloadWebView() const;
 #endif
         // Common platform state predicates
         bool IsFullScreen() const noexcept;
