@@ -233,6 +233,9 @@
     <ClInclude Include="Photino.Mac.Debug.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Photino.Menu.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="Photino.Application.Mac.Menu.h">
       <Filter>Header Files</Filter>
     </ClInclude>
