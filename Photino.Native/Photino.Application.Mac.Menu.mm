@@ -291,4 +291,45 @@ void PhotinoX::Native::ResetDefaultApplicationMenuState()
     SetAboutPanelApplicationName(nil);
 }
 
+namespace
+{
+    // Subscription used by PhotinoMenuItemDispatcher to report invocations to the caller.
+    struct MenuInvokedCallbackState final
+    {
+        PhotinoMenuItemInvokedCallback callback = nullptr;
+        void* state = nullptr;
+    };
+
+    MenuInvokedCallbackState& MenuInvokedCallback()
+    {
+        static MenuInvokedCallbackState value;
+        return value;
+    }
+}
+
+void PhotinoX::Native::SetMenuItemInvokedCallback(PhotinoMenuItemInvokedCallback callback, void* state)
+{
+    MenuInvokedCallback().callback = callback;
+    MenuInvokedCallback().state = state;
+}
+
+bool PhotinoX::Native::SetApplicationMenu(const PhotinoMenuItemInitParams* items, int32_t count)
+{
+    // Building the tree from the model lands with the next change. Until then the export
+    // reports "nothing applied", so a caller never believes a rejected tree is on screen.
+    (void)items;
+    (void)count;
+
+    return false;
+}
+
+bool PhotinoX::Native::SetWindowMenu(Photino* window, const PhotinoMenuItemInitParams* items, int32_t count)
+{
+    (void)window;
+    (void)items;
+    (void)count;
+
+    return false;
+}
+
 #endif

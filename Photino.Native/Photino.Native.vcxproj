@@ -301,6 +301,7 @@
     <None Include="Photino.Linux.Dialog.cpp" />
     <ClCompile Include="Exports.Dialogs.cpp" />
     <ClCompile Include="Exports.Memory.cpp" />
+    <ClCompile Include="Exports.Menu.cpp" />
     <ClCompile Include="Exports.Window.cpp" />
     <ClCompile Include="Photino.Memory.cpp" />
     <ClCompile Include="Photino.Strings.cpp" />

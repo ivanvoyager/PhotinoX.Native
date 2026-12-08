@@ -48,6 +48,9 @@
     <ClCompile Include="Exports.Memory.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Exports.Menu.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="Exports.Window.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

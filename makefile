@@ -96,6 +96,7 @@ build-photino-mac-universal: generate-version-header | $(DEST_PATH_X64)
 		$(SRC)/Exports.Application.cpp \
 		$(SRC)/Exports.Application.Notifications.cpp \
 		$(SRC)/Exports.Browser.cpp \
+		$(SRC)/Exports.Menu.cpp \
 		$(SRC)/Exports.Dialogs.mm \
 		$(SRC)/Exports.Memory.cpp \
 		$(SRC)/Exports.Window.cpp && \
@@ -127,6 +128,7 @@ build-photino-linux-x64: generate-version-header | $(DEST_PATH_X64)
 		$(SRC)/Exports.Application.cpp \
 		$(SRC)/Exports.Application.Notifications.cpp \
 		$(SRC)/Exports.Browser.cpp \
+		$(SRC)/Exports.Menu.cpp \
 		$(SRC)/Exports.Dialogs.cpp \
 		$(SRC)/Exports.Memory.cpp \
 		$(SRC)/Exports.Window.cpp \
@@ -153,6 +155,7 @@ build-photino-linux-arm64: generate-version-header | $(DEST_PATH_ARM64)
 		$(SRC)/Exports.Application.cpp \
 		$(SRC)/Exports.Application.Notifications.cpp \
 		$(SRC)/Exports.Browser.cpp \
+		$(SRC)/Exports.Menu.cpp \
 		$(SRC)/Exports.Dialogs.cpp \
 		$(SRC)/Exports.Memory.cpp \
 		$(SRC)/Exports.Window.cpp \
