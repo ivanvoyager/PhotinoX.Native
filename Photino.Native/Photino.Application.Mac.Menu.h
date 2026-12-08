@@ -18,10 +18,22 @@ namespace PhotinoX::Native
     // screen, so every string is copied here before the tree is built.
     struct MenuModel final
     {
-        // Pointers inside Items point into Strings: Strings must not be resized after the
-        // model is filled.
+        // Pointers inside Items point into Strings. The model is filled in two passes — all
+        // strings first, then the items that point at them — so the vector never grows while
+        // those pointers exist and the number of string fields per item does not matter.
         std::vector<PhotinoMenuItemInitParams> Items;
         std::vector<std::string> Strings;
+
+        MenuModel() = default;
+        ~MenuModel() = default;
+
+        // Copying would keep pointers into the source Strings; models live in place (the
+        // application state and the window state), so both copy and move are disabled on
+        // purpose: an accidental copy is a compile error instead of dangling pointers.
+        MenuModel(const MenuModel&) = delete;
+        MenuModel& operator=(const MenuModel&) = delete;
+        MenuModel(MenuModel&&) = delete;
+        MenuModel& operator=(MenuModel&&) = delete;
 
         bool Empty() const noexcept { return Items.empty(); }
     };

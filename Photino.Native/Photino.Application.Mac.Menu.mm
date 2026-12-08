@@ -12,6 +12,8 @@
 #include <atomic>
 #include <cassert>
 #include <cctype>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -178,9 +180,33 @@ namespace
         return state;
     }
 
+    // What is on screen right now: which window's model (nullptr for the application menu),
+    // whether the default menu is shown, and the model revision it was built from. Rebuilding
+    // on every key window change is wasteful when the owner and the model did not change.
+    struct MenuPresentationState final
+    {
+        Photino* Window = nullptr;
+        bool Default = false;
+        uint64_t Revision = 0;
+    };
+
+    MenuPresentationState& MenuPresentation()
+    {
+        static MenuPresentationState state;
+        return state;
+    }
+
+    // Bumped whenever a model changes; the presentation is rebuilt only when it differs.
+    uint64_t& MenuRevision()
+    {
+        static uint64_t revision = 0;
+        return revision;
+    }
+
     // Defined next to the menu model code; declared here because the default menu path needs
     // it to rebuild the tree when the application name becomes known.
     Photino* KeyWindowPhotino();
+    void ClearDefaultMenuPointers();
 
     // One action object for the process lifetime; it only carries the app name.
     PhotinoAboutPanelAction* AboutPanelAction()
@@ -927,6 +953,11 @@ void PhotinoX::Native::ApplyDefaultApplicationMenu(std::string_view applicationN
             if (MenuState().applicationName != resolvedName)
             {
                 MenuState().applicationName = resolvedName;
+
+                // The revision forces the rebuild: the owner and the model did not change, but
+                // the generated application menu inside them has to pick the name up.
+                ++MenuRevision();
+
                 ApplyMenuForWindow(KeyWindowPhotino());
             }
 
@@ -955,15 +986,15 @@ void PhotinoX::Native::ResetDefaultApplicationMenuState()
     MenuState().applied.store(false);
     MenuState().applicationName.clear();
 
-    MenuState().appItem = nil;
-    MenuState().aboutItem = nil;
-    MenuState().hideItem = nil;
-    MenuState().quitItem = nil;
+    ClearDefaultMenuPointers();
 
     // A new run starts from the default menu, and the model items of the previous run are
     // gone together with it.
     CustomMenu().applied = false;
     CustomMenuItemInfos().clear();
+
+    MenuPresentation() = MenuPresentationState{};
+    ++MenuRevision();
 
     SetAboutPanelApplicationName(nil);
 }
@@ -982,6 +1013,17 @@ namespace
         model.Strings.clear();
     }
 
+    // The default menu items are retitled by UpdateApplicationMenuTitles, so they are kept
+    // only while the default menu is the one on screen. Dropping the pointers together with
+    // the "applied" flag is what keeps that state consistent.
+    void ClearDefaultMenuPointers()
+    {
+        MenuState().appItem = nil;
+        MenuState().aboutItem = nil;
+        MenuState().hideItem = nil;
+        MenuState().quitItem = nil;
+    }
+
     // Copies the tree and every string it points at. Room for all strings is reserved up
     // front, so the pointers stored in Items stay valid and the caller memory is free after
     // the call.
@@ -993,33 +1035,41 @@ namespace
             return;
 
         const size_t itemCount = static_cast<size_t>(count);
+
+        // Pass 1: every string. The vector is sized before the items point into it, so no
+        // reallocation can invalidate those pointers afterwards.
+        for (int32_t index = 0; index < count; ++index)
+        {
+            const PhotinoMenuItemInitParams& item = items[index];
+
+            if (item.Id && *item.Id)
+                model.Strings.emplace_back(item.Id);
+            if (item.Text && *item.Text)
+                model.Strings.emplace_back(item.Text);
+            if (item.ShortcutKey && *item.ShortcutKey)
+                model.Strings.emplace_back(item.ShortcutKey);
+        }
+
+        // Pass 2: the items, pointing at the strings stored above in the same order. If a
+        // string field is added to the ABI, both loops have to learn about it — nothing else.
         model.Items.reserve(itemCount);
-        model.Strings.reserve(itemCount * 3);
+        size_t stringIndex = 0;
 
         for (int32_t index = 0; index < count; ++index)
         {
             PhotinoMenuItemInitParams item = items[index];
 
             if (item.Id && *item.Id)
-            {
-                model.Strings.emplace_back(item.Id);
-                item.Id = model.Strings.back().c_str();
-            }
-
+                item.Id = model.Strings[stringIndex++].c_str();
             if (item.Text && *item.Text)
-            {
-                model.Strings.emplace_back(item.Text);
-                item.Text = model.Strings.back().c_str();
-            }
-
+                item.Text = model.Strings[stringIndex++].c_str();
             if (item.ShortcutKey && *item.ShortcutKey)
-            {
-                model.Strings.emplace_back(item.ShortcutKey);
-                item.ShortcutKey = model.Strings.back().c_str();
-            }
+                item.ShortcutKey = model.Strings[stringIndex++].c_str();
 
             model.Items.push_back(item);
         }
+
+        assert(stringIndex == model.Strings.size());
     }
 
     Photino* PhotinoForWindow(NSWindow* window)
@@ -1061,7 +1111,9 @@ namespace
         [NSApp setHelpMenu:helpMenu];
         [NSApp setMainMenu:mainMenu];
 
+        // The default menu is gone from the screen together with its item pointers.
         MenuState().applied.store(false);
+        ClearDefaultMenuPointers();
     }
 
     void ExecuteFrameworkRole(PhotinoMenuItemRole role, Photino& window)
@@ -1114,28 +1166,38 @@ void PhotinoX::Native::ApplyMenuForWindow(Photino* window)
         if (!NSApp)
             return;
 
+        Photino* const owner = window != nullptr && !window->Platform().menuModel.Empty() ? window : nullptr;
+        const bool useDefault = owner == nullptr && !(CustomMenu().applied && !CustomMenu().Model.Empty());
+
+        MenuPresentationState& presentation = MenuPresentation();
+        const uint64_t revision = MenuRevision();
+
+        // Switching between two windows that have no menus of their own lands on the same
+        // menu, so the rebuild is skipped instead of walking the tree again.
+        if (presentation.Window == owner && presentation.Default == useDefault && presentation.Revision == revision)
+            return;
+
         // The map describes the tree that is on screen, so it is rebuilt together with it.
         CustomMenuItemInfos().clear();
 
-        if (window)
+        if (owner)
         {
-            const MacState& platform = window->Platform();
-            if (!platform.menuModel.Empty())
-            {
-                ApplyMenuModel(platform.menuModel);
-                return;
-            }
+            ApplyMenuModel(owner->Platform().menuModel);
+            presentation = MenuPresentationState{owner, false, revision};
+            return;
         }
 
-        if (CustomMenu().applied && !CustomMenu().Model.Empty())
+        if (!useDefault)
         {
             ApplyMenuModel(CustomMenu().Model);
+            presentation = MenuPresentationState{nullptr, false, revision};
             return;
         }
 
         // Nothing owns the menu bar, so the default menu does.
         MenuState().applied.store(false);
         ApplyDefaultApplicationMenu(MenuState().applicationName);
+        presentation = MenuPresentationState{nullptr, true, revision};
     }
 }
 
@@ -1162,6 +1224,8 @@ bool PhotinoX::Native::SetApplicationMenu(const PhotinoMenuItemInitParams* items
             ClearMenuModel(CustomMenu().Model);
             CustomMenu().applied = false;
 
+            ++MenuRevision();
+
             MenuState().applied.store(false);
             ApplyMenuForWindow(KeyWindowPhotino());
 
@@ -1173,6 +1237,8 @@ bool PhotinoX::Native::SetApplicationMenu(const PhotinoMenuItemInitParams* items
 
         FillMenuModel(CustomMenu().Model, items, count);
         CustomMenu().applied = true;
+
+        ++MenuRevision();
 
         // Remembered because the tree is rebuilt on every key window change, and the
         // generated application menu title comes from it.
@@ -1203,6 +1269,8 @@ bool PhotinoX::Native::SetWindowMenu(Photino* window, const PhotinoMenuItemInitP
         {
             ClearMenuModel(platform.menuModel);
 
+            ++MenuRevision();
+
             if ([platform.window isKeyWindow])
                 ApplyMenuForWindow(window);
 
@@ -1213,6 +1281,8 @@ bool PhotinoX::Native::SetWindowMenu(Photino* window, const PhotinoMenuItemInitP
             return false;
 
         FillMenuModel(platform.menuModel, items, count);
+
+        ++MenuRevision();
 
         // A menu of a window that is not active yet is applied when it becomes key.
         if ([platform.window isKeyWindow])
