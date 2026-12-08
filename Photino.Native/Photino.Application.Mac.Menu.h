@@ -53,4 +53,9 @@ namespace PhotinoX::Native
 
     // Subscription reported by the menu item dispatcher; nullptr removes it.
     void SetMenuItemInvokedCallback(PhotinoMenuItemInvokedCallback callback, void* state);
+
+    // TEMPORARY: installs a test tree for the stage 2 acceptance run, driven by the
+    // PHOTINOX_MENU_SMOKE and PHOTINOX_MENU_SMOKE_ITERATIONS environment variables.
+    // See Photino.Application.Mac.Menu.mm; removed once the stage is accepted.
+    void RunMenuSmoke(Photino* window);
 }

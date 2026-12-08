@@ -1213,4 +1213,74 @@ bool PhotinoX::Native::SetWindowMenu(Photino* window, const PhotinoMenuItemInitP
     }
 }
 
+// TEMPORARY smoke check for the stage 2 acceptance run. Removed as soon as the stage is
+// accepted: it exists only because the managed menu API arrives in stage 4.
+void PhotinoX::Native::RunMenuSmoke(Photino* window)
+{
+    assert([NSThread isMainThread]);
+    if (![NSThread isMainThread])
+        std::abort();
+
+    auto makeItem = [](const char* id, int32_t commandId, const char* text, PhotinoMenuItemType type,
+                       PhotinoMenuItemRole role, int32_t parentIndex)
+    {
+        PhotinoMenuItemInitParams item{};
+        item.Size = static_cast<int32_t>(sizeof(PhotinoMenuItemInitParams));
+        item.AbiVersion = PhotinoMenuItemInitParams::NativeAbiVersion;
+        item.CommandId = commandId;
+        item.Id = id;
+        item.Text = text;
+        item.Type = type;
+        item.Role = role;
+        item.Enabled = true;
+        item.ParentIndex = parentIndex;
+        return item;
+    };
+
+    std::vector<PhotinoMenuItemInitParams> mainMenuItems;
+    mainMenuItems.push_back(makeItem("smoke.app", 100, "PhotinoX Menu demo", PhotinoMenuItemType::Submenu, PhotinoMenuItemRole::AppMenu, -1));
+    mainMenuItems.push_back(makeItem("smoke.app.about", 101, "About PhotinoX Menu demo", PhotinoMenuItemType::Command, PhotinoMenuItemRole::About, 0));
+    mainMenuItems.push_back(makeItem("smoke.app.quit", 102, "Quit PhotinoX Menu demo", PhotinoMenuItemType::Command, PhotinoMenuItemRole::Quit, 0));
+    mainMenuItems.push_back(makeItem("smoke.file", 103, "File", PhotinoMenuItemType::Submenu, PhotinoMenuItemRole::None, -1));
+    mainMenuItems.push_back(makeItem("smoke.file.reload", 104, "Reload", PhotinoMenuItemType::Command, PhotinoMenuItemRole::Reload, 3));
+    mainMenuItems.push_back(makeItem("smoke.test", 105, "Smoke item", PhotinoMenuItemType::Command, PhotinoMenuItemRole::None, 3));
+    mainMenuItems.push_back(makeItem("smoke.edit", 106, "Edit", PhotinoMenuItemType::Submenu, PhotinoMenuItemRole::None, -1));
+    mainMenuItems.push_back(makeItem("smoke.edit.copy", 107, "Copy", PhotinoMenuItemType::Command, PhotinoMenuItemRole::Copy, 6));
+    mainMenuItems.push_back(makeItem("smoke.window", 108, "Window", PhotinoMenuItemType::Submenu, PhotinoMenuItemRole::WindowMenu, -1));
+    mainMenuItems.push_back(makeItem("smoke.window.close", 109, "Close", PhotinoMenuItemType::Command, PhotinoMenuItemRole::CloseWindow, 8));
+
+    std::vector<PhotinoMenuItemInitParams> windowMenuItems;
+    windowMenuItems.push_back(makeItem("smoke.own", 200, "Window menu", PhotinoMenuItemType::Submenu, PhotinoMenuItemRole::None, -1));
+    windowMenuItems.push_back(makeItem("smoke.own.item", 201, "From window menu", PhotinoMenuItemType::Command, PhotinoMenuItemRole::None, 0));
+    windowMenuItems.push_back(makeItem("smoke.own.window", 202, "Window", PhotinoMenuItemType::Submenu, PhotinoMenuItemRole::WindowMenu, -1));
+    windowMenuItems.push_back(makeItem("smoke.own.close", 203, "Close", PhotinoMenuItemType::Command, PhotinoMenuItemRole::CloseWindow, 2));
+
+    int iterations = 1;
+    if (const char* value = std::getenv("PHOTINOX_MENU_SMOKE_ITERATIONS"))
+    {
+        const int parsed = std::atoi(value);
+        if (parsed > 0)
+            iterations = parsed;
+    }
+
+    // Rebuilding the whole tree many times is what the leak check looks at.
+    for (int index = 0; index < iterations - 1; ++index)
+    {
+        SetApplicationMenu(mainMenuItems.data(), static_cast<int32_t>(mainMenuItems.size()));
+        SetWindowMenu(window, windowMenuItems.data(), static_cast<int32_t>(windowMenuItems.size()));
+        SetApplicationMenu(nullptr, 0);
+        SetWindowMenu(window, nullptr, 0);
+    }
+
+    SetMenuItemInvokedCallback([](void*, void*, int32_t commandId) {
+        std::fprintf(stderr, "PhotinoX:menu-smoke: invoked commandId=%d\n", commandId);
+    }, nullptr);
+
+    SetApplicationMenu(mainMenuItems.data(), static_cast<int32_t>(mainMenuItems.size()));
+    SetWindowMenu(window, windowMenuItems.data(), static_cast<int32_t>(windowMenuItems.size()));
+
+    std::fprintf(stderr, "PhotinoX:menu-smoke: installed iterations=%d windowMenu=%d\n",
+                 iterations, window != nullptr ? 1 : 0);
+}
+
 #endif
