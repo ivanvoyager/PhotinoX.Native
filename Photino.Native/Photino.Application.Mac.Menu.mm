@@ -55,16 +55,25 @@ namespace
         std::fflush(stderr);
     }
 
-    std::atomic<bool> defaultApplicationMenuApplied{false};
+    // Process-global on purpose: NSApp.mainMenu outlives a PhotinoApplication
+    // instance, and the menu is installed from the window constructor, which can run
+    // before the application object exists. Main thread only — enforced by the assert
+    // in the entry point.
+    struct DefaultMenuState final
+    {
+        std::atomic<bool> applied{false};
+        std::string applicationName;
+        NSMenuItem* appItem = nil;
+        NSMenuItem* aboutItem = nil;
+        NSMenuItem* hideItem = nil;
+        NSMenuItem* quitItem = nil;
+    };
 
-    // Name the installed menu was built with, and the items that contain it. The
-    // menu is owned by NSApp, so these pointers stay valid until the menu is
-    // replaced; ResetDefaultApplicationMenuState() drops them.
-    std::string appliedApplicationName;
-    NSMenuItem* appMenuItem = nil;
-    NSMenuItem* aboutMenuItem = nil;
-    NSMenuItem* hideMenuItem = nil;
-    NSMenuItem* quitMenuItem = nil;
+    DefaultMenuState& MenuState()
+    {
+        static DefaultMenuState state;
+        return state;
+    }
 
     // One action object for the process lifetime; it only carries the app name.
     PhotinoAboutPanelAction* AboutPanelAction()
@@ -164,13 +173,13 @@ namespace
         NSMenu* mainMenu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
 
         NSMenu* appMenu = AddSubmenu(mainMenu, appName);
-        appMenuItem = [mainMenu itemAtIndex:0];
+        MenuState().appItem = [mainMenu itemAtIndex:0];
 
-        aboutMenuItem = AddItem(appMenu, [@"About " stringByAppendingString:appName], @selector(showAboutPanel:));
-        [aboutMenuItem setTarget:AboutPanelAction()];
+        MenuState().aboutItem = AddItem(appMenu, [@"About " stringByAppendingString:appName], @selector(showAboutPanel:));
+        [MenuState().aboutItem setTarget:AboutPanelAction()];
 
         AddSeparator(appMenu);
-        hideMenuItem = AddItem(appMenu, [@"Hide " stringByAppendingString:appName], @selector(hide:), @"h");
+        MenuState().hideItem = AddItem(appMenu, [@"Hide " stringByAppendingString:appName], @selector(hide:), @"h");
 
         NSMenuItem* hideOthersItem = AddItem(appMenu, @"Hide Others", @selector(hideOtherApplications:), @"h");
         [hideOthersItem setKeyEquivalentModifierMask:NSEventModifierFlagCommand | NSEventModifierFlagOption];
@@ -178,7 +187,7 @@ namespace
         AddItem(appMenu, @"Show All", @selector(unhideAllApplications:));
 
         AddSeparator(appMenu);
-        quitMenuItem = AddItem(appMenu, [@"Quit " stringByAppendingString:appName], @selector(terminate:), @"q");
+        MenuState().quitItem = AddItem(appMenu, [@"Quit " stringByAppendingString:appName], @selector(terminate:), @"q");
 
         NSMenu* editMenu = AddSubmenu(mainMenu, @"Edit");
         AddItem(editMenu, @"Undo", @selector(undo:), @"z");
@@ -200,7 +209,7 @@ namespace
         AddItem(windowMenu, @"Bring All to Front", @selector(arrangeInFront:));
 
         SetAboutPanelApplicationName(appName);
-        appliedApplicationName = [appName UTF8String];
+        MenuState().applicationName = [appName UTF8String];
 
         // Temporary diagnostics: proves the expected structure and the effective
         // name without opening menus by hand.
@@ -210,10 +219,10 @@ namespace
             static_cast<long>([appMenu numberOfItems]),
             static_cast<long>([editMenu numberOfItems]),
             static_cast<long>([windowMenu numberOfItems]),
-            appliedApplicationName.c_str());
+            MenuState().applicationName.c_str());
         std::fflush(stderr);
 
-        LogMenuStage("ApplyDefaultApplicationMenuIfNeeded: before setMainMenu");
+        LogMenuStage("ApplyDefaultApplicationMenu: before setMainMenu");
 
         [NSApp setWindowsMenu:windowMenu];
         [NSApp setMainMenu:mainMenu];
@@ -223,22 +232,22 @@ namespace
     // Rebuilding with setMainMenu: would drop item state and flicker the menu bar.
     void UpdateApplicationMenuTitles(NSString* appName)
     {
-        [appMenuItem setTitle:appName];
-        [aboutMenuItem setTitle:[@"About " stringByAppendingString:appName]];
-        [hideMenuItem setTitle:[@"Hide " stringByAppendingString:appName]];
-        [quitMenuItem setTitle:[@"Quit " stringByAppendingString:appName]];
+        [MenuState().appItem setTitle:appName];
+        [MenuState().aboutItem setTitle:[@"About " stringByAppendingString:appName]];
+        [MenuState().hideItem setTitle:[@"Hide " stringByAppendingString:appName]];
+        [MenuState().quitItem setTitle:[@"Quit " stringByAppendingString:appName]];
 
         SetAboutPanelApplicationName(appName);
-        appliedApplicationName = [appName UTF8String];
+        MenuState().applicationName = [appName UTF8String];
 
         // The item titles are updated, but macOS keeps drawing the menu bar title
         // from the application name (bundle name), not from this item's title.
-        std::fprintf(stderr, "PhotinoX:menu: default menu | applicationName=%s\n", appliedApplicationName.c_str());
+        std::fprintf(stderr, "PhotinoX:menu: default menu | applicationName=%s\n", MenuState().applicationName.c_str());
         std::fflush(stderr);
     }
 }
 
-void PhotinoX::Native::ApplyDefaultApplicationMenuIfNeeded(std::string_view applicationName)
+void PhotinoX::Native::ApplyDefaultApplicationMenu(std::string_view applicationName)
 {
     assert([NSThread isMainThread]);
     if (![NSThread isMainThread])
@@ -257,37 +266,37 @@ void PhotinoX::Native::ApplyDefaultApplicationMenuIfNeeded(std::string_view appl
 
         NSString* appName = ResolveApplicationName(applicationName);
 
-        if (defaultApplicationMenuApplied.load())
+        if (MenuState().applied.load())
         {
-            if (appliedApplicationName == [appName UTF8String])
+            if (MenuState().applicationName == [appName UTF8String])
                 return;
 
             UpdateApplicationMenuTitles(appName);
-            LogMenuStage("ApplyDefaultApplicationMenuIfNeeded: titles updated");
+            LogMenuStage("ApplyDefaultApplicationMenu: titles updated");
             return;
         }
 
-        LogMenuStage("ApplyDefaultApplicationMenuIfNeeded: entered");
+        LogMenuStage("ApplyDefaultApplicationMenu: entered");
 
         ApplyDefaultMenu(appName);
 
         // Marked only after the menu is really installed: a failed build must not
         // silently look "applied" on the next call.
-        defaultApplicationMenuApplied.store(true);
+        MenuState().applied.store(true);
 
-        LogMenuStage("ApplyDefaultApplicationMenuIfNeeded: applied");
+        LogMenuStage("ApplyDefaultApplicationMenu: applied");
     }
 }
 
 void PhotinoX::Native::ResetDefaultApplicationMenuState()
 {
-    defaultApplicationMenuApplied.store(false);
-    appliedApplicationName.clear();
+    MenuState().applied.store(false);
+    MenuState().applicationName.clear();
 
-    appMenuItem = nil;
-    aboutMenuItem = nil;
-    hideMenuItem = nil;
-    quitMenuItem = nil;
+    MenuState().appItem = nil;
+    MenuState().aboutItem = nil;
+    MenuState().hideItem = nil;
+    MenuState().quitItem = nil;
 
     SetAboutPanelApplicationName(nil);
 }

@@ -16,7 +16,7 @@ namespace PhotinoX::Native
     // means "not known yet" and falls back to the process name, because the menu is
     // installed from the window constructor, which can run before Run() reads the
     // init params.
-    void ApplyDefaultApplicationMenuIfNeeded(std::string_view applicationName = {});
+    void ApplyDefaultApplicationMenu(std::string_view applicationName = {});
 
     // Allows the default application menu to be installed again on the next run.
     void ResetDefaultApplicationMenuState();

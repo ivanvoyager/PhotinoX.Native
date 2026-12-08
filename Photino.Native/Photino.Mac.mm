@@ -37,7 +37,7 @@ void Photino::Register()
     // exists, so the application is created here instead of being expected.
     EnsureApplication();
 
-    ApplyDefaultApplicationMenuIfNeeded();
+    ApplyDefaultApplicationMenu();
 }
 
 Photino::Photino(PhotinoInitParams* initParams) : platform_(std::make_unique<MacState>())
