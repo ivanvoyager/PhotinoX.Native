@@ -120,11 +120,6 @@ int PhotinoApplication::RunCore() noexcept
         // The init params are applied by now, so the real application name is known.
         ApplyDefaultApplicationMenu(options_.applicationName);
 
-        // TEMPORARY: the menu API is native only until stage 4, so the acceptance run needs
-        // a tree installed from here. Removed together with RunMenuSmoke.
-        if (std::getenv("PHOTINOX_MENU_SMOKE") != nullptr)
-            RunMenuSmoke(windows_.empty() ? nullptr : windows_.front());
-
         [NSApp run];
 
         return exitCode_.load(std::memory_order_acquire);
