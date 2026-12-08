@@ -36,6 +36,42 @@ using namespace PhotinoX::Native;
 }
 @end
 
+// Scaffolding for model-driven menu items. Nothing is attached to it yet: standard
+// items keep a nil target so AppKit validates them through the responder chain.
+// On the ABI stage custom items will point here (target = dispatcher,
+// action = handleMenuItem:) and report their tag/commandId; validateMenuItem: then
+// becomes the place for enabled/checked state instead of rebuilding the menu.
+@interface PhotinoMenuItemDispatcher : NSObject
+- (void)handleMenuItem:(NSMenuItem*)sender;
+- (BOOL)validateMenuItem:(NSMenuItem*)item;
+@end
+
+@implementation PhotinoMenuItemDispatcher
+- (void)handleMenuItem:(NSMenuItem*)sender
+{
+    // Temporary diagnostics: shows the target/action path once items are attached.
+    std::fprintf(
+        stderr,
+        "PhotinoX:menu: dispatcher | handleMenuItem | tag=%ld | title=%s\n",
+        static_cast<long>([sender tag]),
+        [[sender title] UTF8String]);
+    std::fflush(stderr);
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem*)item
+{
+    // Temporary diagnostics: here the future enabled/checked state will be applied.
+    std::fprintf(
+        stderr,
+        "PhotinoX:menu: dispatcher | validateMenuItem | tag=%ld | title=%s\n",
+        static_cast<long>([item tag]),
+        [[item title] UTF8String]);
+    std::fflush(stderr);
+
+    return YES;
+}
+@end
+
 namespace
 {
     // Temporary diagnostics for the native menu work: shows when the default
@@ -81,6 +117,7 @@ namespace
         static PhotinoAboutPanelAction* action = [[PhotinoAboutPanelAction alloc] init];
         return action;
     }
+
 
     void SetAboutPanelApplicationName(NSString* applicationName)
     {
