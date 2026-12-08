@@ -89,6 +89,9 @@
     <None Include="Photino.Application.Mac.AppDelegate.mm">
       <Filter>Source Files</Filter>
     </None>
+    <None Include="Photino.Application.Mac.Menu.mm">
+      <Filter>Source Files</Filter>
+    </None>
     <None Include="Photino.Mac.mm">
       <Filter>Source Files</Filter>
     </None>
@@ -228,6 +231,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Photino.Mac.Debug.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Photino.Application.Mac.Menu.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Photino.Application.Mac.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Photino.Windows.Debug.h">

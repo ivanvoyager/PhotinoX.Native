@@ -1,7 +1,9 @@
 #include "Photino.Application.h"
 #include "Photino.Application.InitParams.h"
 #include "Photino.Application.NotificationDispatch.h"
+#include "Photino.Application.Mac.h"
 #include "Photino.Application.Mac.State.h"
+#include "Photino.Application.Mac.Menu.h"
 #include "Photino.Strings.h"
 
 #import <UserNotifications/UserNotifications.h>
@@ -12,7 +14,9 @@
 
 #include <cassert>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
+#include <mutex>
 
 using namespace PhotinoX::Native;
 
@@ -21,13 +25,35 @@ namespace
     NSString* const PhotinoNotificationCategoryIdentifier = @"PhotinoX.Notification";
 }
 
+// Returns the shared NSApplication instance and applies the Regular activation
+// policy once per process. This is the only place that creates NSApplication.
+NSApplication* PhotinoX::Native::EnsureApplication()
+{
+    assert([NSThread isMainThread]);
+
+    NSApplication* application = [NSApplication sharedApplication];
+
+    static std::once_flag policyFlag;
+    std::call_once(policyFlag, [application]
+    {
+        [application setActivationPolicy:NSApplicationActivationPolicyRegular];
+
+        // Photino windows are not tabbable: AppKit would otherwise add "Show Tab Bar",
+        // "Merge All Windows" and friends to the Window menu and let the user combine
+        // two PhotinoWindow instances into one NSWindow.
+        [NSWindow setAllowsAutomaticWindowTabbing:NO];
+    });
+
+    return application;
+}
+
 PhotinoApplication::PhotinoApplication() : platform_(std::make_unique<MacApplicationState>())
 {
     platform_->appDelegate = [[AppDelegate alloc] init];
 
-    NSApplication* application = [NSApplication sharedApplication];
+    // NSApplication is created only by EnsureApplication(); the delegate stays owned here.
+    NSApplication* application = EnsureApplication();
     [application setDelegate:platform_->appDelegate];
-    [application setActivationPolicy:NSApplicationActivationPolicyRegular];
 }
 
 PhotinoApplication::~PhotinoApplication()
@@ -91,13 +117,18 @@ int PhotinoApplication::RunCore() noexcept
 
     @autoreleasepool
     {
+        // The init params are applied by now, so the real application name is known.
+        ApplyDefaultApplicationMenu(options_.applicationName);
+
         [NSApp run];
+
         return exitCode_.load(std::memory_order_acquire);
     }
 }
 
 void PhotinoApplication::UninitializeCore() noexcept
 {
+    ResetDefaultApplicationMenuState();
 }
 
 void PhotinoApplication::StopApplicationLoop() noexcept
