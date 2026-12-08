@@ -103,7 +103,7 @@ namespace PhotinoX::Native
     {
         static constexpr int32_t NativeAbiVersion = 1;
 
-        int32_t Size;                                   // #1  offset 0
+        int32_t Size;                                   // #1  offset 0, must be set on every node
         int32_t AbiVersion;                             // #2  offset 4
         int32_t CommandId;                              // #3  offset 8, 1..65535, 0 only for Separator
         Utf8String Id;                                  // #4  offset 16, required and unique except Separator
@@ -143,7 +143,8 @@ extern "C"
     //
     // count is the length of the items array. The callee trusts it: a value larger than the
     // real array is undefined behaviour, a smaller one silently drops part of the tree. This
-    // is the one place where correctness depends entirely on the calling wrapper.
+    // is the one place where correctness depends entirely on the calling wrapper. items is
+    // ignored when count is 0.
     PHOTINO_EXPORT bool PhotinoApplication_SetMainMenu(const PhotinoX::Native::PhotinoMenuItemInitParams* items, int32_t count);
     PHOTINO_EXPORT bool PhotinoWindow_SetMenu(PhotinoX::Native::Photino* window, const PhotinoX::Native::PhotinoMenuItemInitParams* items, int32_t count);
 

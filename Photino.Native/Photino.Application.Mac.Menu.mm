@@ -162,6 +162,10 @@ namespace
         return state;
     }
 
+    // Defined next to the menu model code; declared here because the default menu path needs
+    // it to rebuild the tree when the application name becomes known.
+    Photino* KeyWindowPhotino();
+
     // One action object for the process lifetime; it only carries the app name.
     PhotinoAboutPanelAction* AboutPanelAction()
     {
@@ -278,6 +282,9 @@ namespace
 
         if (value.size() >= 2 && LowerAscii(value[0]) == 'f')
         {
+            if (value[1] == '0')
+                return false;
+
             int number = 0;
             for (size_t index = 1; index < value.size(); ++index)
             {
@@ -326,8 +333,12 @@ namespace
         if (EqualsAsciiIgnoreCase(value, "tab")) return @"\t";
         if (EqualsAsciiIgnoreCase(value, "escape")) return CharacterString(0x1B);
         if (EqualsAsciiIgnoreCase(value, "space")) return @" ";
-        if (EqualsAsciiIgnoreCase(value, "backspace")) return CharacterString(NSBackspaceCharacter);
-        if (EqualsAsciiIgnoreCase(value, "delete")) return CharacterString(NSDeleteCharacter);
+        // The names come from Windows: "delete" is forward delete (VK_DELETE), "backspace"
+        // is VK_BACK. AppKit names the same keys the other way round: the key labelled delete
+        // on a Mac keyboard (⌫) sends NSDeleteCharacter (0x7F), forward delete sends
+        // NSDeleteFunctionKey (0xF728).
+        if (EqualsAsciiIgnoreCase(value, "backspace")) return CharacterString(NSDeleteCharacter);
+        if (EqualsAsciiIgnoreCase(value, "delete")) return CharacterString(NSDeleteFunctionKey);
         if (EqualsAsciiIgnoreCase(value, "left")) return CharacterString(NSLeftArrowFunctionKey);
         if (EqualsAsciiIgnoreCase(value, "right")) return CharacterString(NSRightArrowFunctionKey);
         if (EqualsAsciiIgnoreCase(value, "up")) return CharacterString(NSUpArrowFunctionKey);
@@ -339,7 +350,7 @@ namespace
         if (EqualsAsciiIgnoreCase(value, "plus")) return @"+";
         if (EqualsAsciiIgnoreCase(value, "minus")) return @"-";
 
-        if (value.size() >= 2 && LowerAscii(value[0]) == 'f')
+        if (value.size() >= 2 && LowerAscii(value[0]) == 'f' && value[1] != '0')
         {
             const int number = std::atoi(value.c_str() + 1);
             if (number >= 1 && number <= 24)
@@ -537,10 +548,13 @@ namespace
 
                 case PhotinoMenuItemType::Submenu:
                 {
-                    // Submenus have no command of their own; the id identifies the node for
-                    // runtime updates and has to stay unique. The text becomes the menu bar
-                    // title, so it is required even for the container macOS retitles.
-                    if (item.CommandId != 0)
+                    // Submenus carry a command of their own: runtime updates address every
+                    // node by commandId, including "disable the File menu". The id identifies
+                    // the node as well, and the text becomes the menu bar title, so it is
+                    // required even for the container macOS retitles.
+                    if (item.CommandId < 1 || item.CommandId > 65535)
+                        return false;
+                    if (!commandIds.emplace(item.CommandId, index).second)
                         return false;
                     if (!item.Text || *item.Text == '\0')
                         return false;
@@ -620,6 +634,7 @@ namespace
         {
             NSMenuItem* menuItem = [[[NSMenuItem alloc] initWithTitle:text action:nil keyEquivalent:@""] autorelease];
             [menuItem setSubmenu:[[[NSMenu alloc] initWithTitle:text] autorelease]];
+            [menuItem setTag:item.CommandId];
 
             return menuItem;
         }
@@ -888,7 +903,17 @@ void PhotinoX::Native::ApplyDefaultApplicationMenu(std::string_view applicationN
         // so remembering the name is all that is left to do here.
         if (CustomMenu().applied)
         {
-            MenuState().applicationName = [appName UTF8String];
+            // The name can become known after the model menu was installed: the window
+            // constructor runs before Run reads the init params. Rebuilding the tree is what
+            // retitles the generated application menu inside it, and nothing keeps pointers
+            // into a menu that may already be gone.
+            const std::string resolvedName = [appName UTF8String];
+            if (MenuState().applicationName != resolvedName)
+            {
+                MenuState().applicationName = resolvedName;
+                ApplyMenuForWindow(KeyWindowPhotino());
+            }
+
             return;
         }
 
@@ -1028,6 +1053,9 @@ void PhotinoX::Native::ApplyMenuForWindow(Photino* window)
         assert(NSApp);
         if (!NSApp)
             return;
+
+        // The map describes the tree that is on screen, so it is rebuilt together with it.
+        CustomMenuItemInfos().clear();
 
         if (window)
         {
