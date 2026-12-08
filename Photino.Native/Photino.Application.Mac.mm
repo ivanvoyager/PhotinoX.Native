@@ -49,14 +49,6 @@ PhotinoApplication::PhotinoApplication() : platform_(std::make_unique<MacApplica
     // NSApplication is created only by EnsureApplication(); the delegate stays owned here.
     NSApplication* application = EnsureApplication();
     [application setDelegate:platform_->appDelegate];
-
-    // Temporary diagnostics for the native menu work.
-    std::fprintf(
-        stderr,
-        "PhotinoX:menu: application created | NSApp=%p | NSApp.mainMenu=%p\n",
-        (__bridge void*)NSApp,
-        (__bridge void*)[NSApp mainMenu]);
-    std::fflush(stderr);
 }
 
 PhotinoApplication::~PhotinoApplication()
@@ -122,16 +114,6 @@ int PhotinoApplication::RunCore() noexcept
     {
         // The init params are applied by now, so the real application name is known.
         ApplyDefaultApplicationMenu(options_.applicationName);
-
-        // Temporary diagnostics for the native menu work.
-        NSMenu* mainMenu = [NSApp mainMenu];
-        std::fprintf(
-            stderr,
-            "PhotinoX:menu: RunCore before [NSApp run] | NSApp=%p | NSApp.mainMenu=%s | topLevelItems=%ld\n",
-            (__bridge void*)NSApp,
-            mainMenu ? "set" : "null",
-            mainMenu ? static_cast<long>([mainMenu numberOfItems]) : 0L);
-        std::fflush(stderr);
 
         [NSApp run];
 

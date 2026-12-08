@@ -8,7 +8,7 @@
 
 #include <atomic>
 #include <cassert>
-#include <cstdio>
+#include <cstdlib>
 #include <string>
 
 using namespace PhotinoX::Native;
@@ -49,24 +49,14 @@ using namespace PhotinoX::Native;
 @implementation PhotinoMenuItemDispatcher
 - (void)handleMenuItem:(NSMenuItem*)sender
 {
-    // Temporary diagnostics: shows the target/action path once items are attached.
-    std::fprintf(
-        stderr,
-        "PhotinoX:menu: dispatcher | handleMenuItem | tag=%ld | title=%s\n",
-        static_cast<long>([sender tag]),
-        [[sender title] UTF8String]);
-    std::fflush(stderr);
+    // Intentionally empty: enabled/checked state will be applied to the model here.
+    (void)sender;
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem*)item
 {
-    // Temporary diagnostics: here the future enabled/checked state will be applied.
-    std::fprintf(
-        stderr,
-        "PhotinoX:menu: dispatcher | validateMenuItem | tag=%ld | title=%s\n",
-        static_cast<long>([item tag]),
-        [[item title] UTF8String]);
-    std::fflush(stderr);
+    // Every item is available until the model provides its state.
+    (void)item;
 
     return YES;
 }
@@ -74,23 +64,6 @@ using namespace PhotinoX::Native;
 
 namespace
 {
-    // Temporary diagnostics for the native menu work: shows when the default
-    // application menu is (or is not) applied and whether NSApp already exists.
-    void LogMenuStage(const char* stage)
-    {
-        NSMenu* mainMenu = [NSApp mainMenu];
-
-        std::fprintf(
-            stderr,
-            "PhotinoX:menu: %s | threadIsMain=%d | NSApp=%p | NSApp.mainMenu=%s | topLevelItems=%ld\n",
-            stage,
-            [NSThread isMainThread] ? 1 : 0,
-            (__bridge void*)NSApp,
-            mainMenu ? "set" : "null",
-            mainMenu ? static_cast<long>([mainMenu numberOfItems]) : 0L);
-        std::fflush(stderr);
-    }
-
     // Process-global on purpose: NSApp.mainMenu outlives a PhotinoApplication
     // instance, and the menu is installed from the window constructor, which can run
     // before the application object exists. Main thread only — enforced by the assert
@@ -248,19 +221,6 @@ namespace
         SetAboutPanelApplicationName(appName);
         MenuState().applicationName = [appName UTF8String];
 
-        // Temporary diagnostics: proves the expected structure and the effective
-        // name without opening menus by hand.
-        std::fprintf(
-            stderr,
-            "PhotinoX:menu: default menu | appItems=%ld | editItems=%ld | windowItems=%ld | applicationName=%s\n",
-            static_cast<long>([appMenu numberOfItems]),
-            static_cast<long>([editMenu numberOfItems]),
-            static_cast<long>([windowMenu numberOfItems]),
-            MenuState().applicationName.c_str());
-        std::fflush(stderr);
-
-        LogMenuStage("ApplyDefaultApplicationMenu: before setMainMenu");
-
         [NSApp setWindowsMenu:windowMenu];
         [NSApp setMainMenu:mainMenu];
     }
@@ -277,10 +237,8 @@ namespace
         SetAboutPanelApplicationName(appName);
         MenuState().applicationName = [appName UTF8String];
 
-        // The item titles are updated, but macOS keeps drawing the menu bar title
-        // from the application name (bundle name), not from this item's title.
-        std::fprintf(stderr, "PhotinoX:menu: default menu | applicationName=%s\n", MenuState().applicationName.c_str());
-        std::fflush(stderr);
+        // Only the item titles change here: macOS keeps drawing the menu bar title
+        // from the application name (bundle name), not from the app item's title.
     }
 }
 
@@ -309,19 +267,14 @@ void PhotinoX::Native::ApplyDefaultApplicationMenu(std::string_view applicationN
                 return;
 
             UpdateApplicationMenuTitles(appName);
-            LogMenuStage("ApplyDefaultApplicationMenu: titles updated");
             return;
         }
-
-        LogMenuStage("ApplyDefaultApplicationMenu: entered");
 
         ApplyDefaultMenu(appName);
 
         // Marked only after the menu is really installed: a failed build must not
         // silently look "applied" on the next call.
         MenuState().applied.store(true);
-
-        LogMenuStage("ApplyDefaultApplicationMenu: applied");
     }
 }
 
