@@ -128,6 +128,15 @@ namespace
     if (found == infos.end())
         return YES;
 
+    if (found->second.role == PhotinoMenuItemRole::Reload)
+    {
+        // Content loaded from a string cannot be fetched again, so the item is greyed out
+        // instead of doing nothing when clicked.
+        Photino* window = KeyWindowPhotino();
+        if (!window || !window->CanReloadWebView())
+            return NO;
+    }
+
     return found->second.enabled ? YES : NO;
 }
 @end
@@ -1259,6 +1268,20 @@ void PhotinoX::Native::RunMenuSmoke(Photino* window)
     // tree instead of the application tree, which is what the key window rule is about.
     const char* const mode = std::getenv("PHOTINOX_MENU_SMOKE");
     const bool withWindowMenu = mode != nullptr && std::strcmp(mode, "window") == 0;
+
+    // "url" loads a page that has a URL, so the Reload role has something it can fetch
+    // again; the page prints the current time, which makes the reload visible.
+    if (mode != nullptr && std::strcmp(mode, "url") == 0 && window != nullptr)
+    {
+        NSString* const html = @"<html><body style=\"font:20px -apple-system\">reload test "
+            "<span id=\"t\"></span><script>document.getElementById('t').textContent = "
+            "new Date().toLocaleTimeString()</script></body></html>";
+        NSString* const dataUrl = [@"data:text/html;base64,"
+            stringByAppendingString:[[html dataUsingEncoding:NSUTF8StringEncoding]
+                base64EncodedStringWithOptions:0]];
+
+        window->NavigateToUrl([dataUrl UTF8String]);
+    }
 
     int iterations = 1;
     if (const char* value = std::getenv("PHOTINOX_MENU_SMOKE_ITERATIONS"))

@@ -218,6 +218,10 @@ namespace PhotinoX::Native
         // Reloads the web view content. Used by the Reload menu role; the managed API will
         // call it later through the same method.
         void ReloadWebView() const;
+
+        // False when the document has no URL to fetch again, which is the case for content
+        // loaded from a string: the menu greys the Reload item out instead of doing nothing.
+        bool CanReloadWebView() const;
 #endif
         // Common platform state predicates
         bool IsFullScreen() const noexcept;
