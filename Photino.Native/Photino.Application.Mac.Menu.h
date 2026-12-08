@@ -7,10 +7,25 @@
 
 #include "Photino.Menu.h"
 
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace PhotinoX::Native
 {
+    // Owned copy of a menu tree. The ABI strings live in the caller memory only for the
+    // duration of the Set* call, while NSMenu keeps pointers for as long as the menu is on
+    // screen, so every string is copied here before the tree is built.
+    struct MenuModel final
+    {
+        // Pointers inside Items point into Strings: Strings must not be resized after the
+        // model is filled.
+        std::vector<PhotinoMenuItemInitParams> Items;
+        std::vector<std::string> Strings;
+
+        bool Empty() const noexcept { return Items.empty(); }
+    };
+
     // Installs the framework default application menu, or updates the items that
     // contain the application name when the menu already exists.
     //
@@ -30,6 +45,11 @@ namespace PhotinoX::Native
     // count 0) removes the custom menu and falls back to the default.
     bool SetApplicationMenu(const PhotinoMenuItemInitParams* items, int32_t count);
     bool SetWindowMenu(Photino* window, const PhotinoMenuItemInitParams* items, int32_t count);
+
+    // Applies the menu that belongs to the window: its own model when it has one, otherwise
+    // the application menu, otherwise the default menu. nullptr means "no key window" and
+    // is used when the application menu changes while no window owns the menu bar.
+    void ApplyMenuForWindow(Photino* window);
 
     // Subscription reported by the menu item dispatcher; nullptr removes it.
     void SetMenuItemInvokedCallback(PhotinoMenuItemInvokedCallback callback, void* state);

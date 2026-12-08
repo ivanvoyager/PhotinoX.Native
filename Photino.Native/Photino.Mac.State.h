@@ -4,6 +4,7 @@
 
 #import <AppKit/AppKit.h>
 
+#include "Photino.Application.Mac.Menu.h"
 #include "Photino.Enums.h"
 
 @class WKWebView;
@@ -48,6 +49,10 @@ namespace PhotinoX::Native
         bool initialWindowStateApplied = false;
 
         bool suppressWindowCallbacks = true;
+
+        // Menu installed through PhotinoWindow_SetMenu. Empty means the window has no menu of
+        // its own and the application menu is shown while it is active.
+        MenuModel menuModel;
 
         bool isFullScreenTransitioning = false;
         bool logicalMaximized = false;

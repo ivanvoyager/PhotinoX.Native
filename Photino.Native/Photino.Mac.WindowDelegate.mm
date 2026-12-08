@@ -2,6 +2,7 @@
 #import "Photino.Mac.WindowDelegate.h"
 
 #include "Photino.Application.h"
+#include "Photino.Application.Mac.Menu.h"
 #include "Photino.h"
 #include "Photino.Mac.State.h"
 #include "Photino.Mac.Debug.h"
@@ -57,6 +58,11 @@ using namespace PhotinoX::Native;
     if (!photino) return;
 
     PHOTINO_MAC_LOG("[mac-event] windowDidBecomeKey\n");
+
+    // The menu bar belongs to the active window: switch it here, before the user callbacks,
+    // so the menu always describes the window that just got focus. This happens even while
+    // window callbacks are suppressed, because the menu is platform state, not a user event.
+    ApplyMenuForWindow(photino);
 
     if (photino->Platform().suppressWindowCallbacks)
         return;
