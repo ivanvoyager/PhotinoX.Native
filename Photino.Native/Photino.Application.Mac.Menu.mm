@@ -6,6 +6,7 @@
 #include "Photino.Application.Mac.Menu.h"
 
 #include <atomic>
+#include <cassert>
 #include <cstdio>
 
 using namespace PhotinoX::Native;
@@ -30,6 +31,121 @@ namespace
     }
 
     std::atomic<bool> defaultApplicationMenuApplied{false};
+
+    NSMenuItem* AddItem(NSMenu* menu, NSString* title, SEL action, NSString* keyEquivalent)
+    {
+        NSMenuItem* item = [[[NSMenuItem alloc] initWithTitle:title action:action keyEquivalent:keyEquivalent] autorelease];
+        [menu addItem:item];
+        return item;
+    }
+
+    NSMenuItem* AddItem(NSMenu* menu, NSString* title, SEL action)
+    {
+        return AddItem(menu, title, action, @"");
+    }
+
+    void AddSeparator(NSMenu* menu)
+    {
+        [menu addItem:[NSMenuItem separatorItem]];
+    }
+
+    // Top-level menu with a submenu; the title of the top-level item is what the
+    // menu bar shows, the title of the submenu is what AppKit uses internally.
+    NSMenu* AddSubmenu(NSMenu* parentMenu, NSString* title)
+    {
+        NSMenuItem* item = [[[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""] autorelease];
+        NSMenu* submenu = [[[NSMenu alloc] initWithTitle:title] autorelease];
+
+        [item setSubmenu:submenu];
+        [parentMenu addItem:item];
+
+        return submenu;
+    }
+
+    // Default application menu, macOS HIG layout: the application menu first, Edit
+    // next, Window last. Help is not created while it has no items, and Preferences
+    // is not offered until there is a handler.
+    //
+    //   <AppName>              About <AppName>
+    //                          ─────────────────────────────
+    //                          Hide <AppName>            ⌘H
+    //                          Hide Others              ⌘⌥H
+    //                          Show All
+    //                          ─────────────────────────────
+    //                          Quit <AppName>            ⌘Q
+    //
+    //   Edit                   Undo                      ⌘Z
+    //                          Redo                     ⇧⌘Z
+    //                          ─────────────────────────────
+    //                          Cut                       ⌘X
+    //                          Copy                      ⌘C
+    //                          Paste                     ⌘V
+    //                          Delete
+    //                          Select All                ⌘A
+    //
+    //   Window                 Minimize                  ⌘M
+    //                          Zoom
+    //                          ─────────────────────────────
+    //                          Close                     ⌘W
+    //                          ─────────────────────────────
+    //                          Bring All to Front
+    //
+    // Standard items keep a nil target on purpose: AppKit routes them through the
+    // responder chain and validates enabled/disabled state on its own, so the
+    // menu follows the focused control instead of our bookkeeping. The Window menu
+    // is also registered with [NSApp setWindowsMenu:], which makes macOS append the
+    // list of open windows to it.
+    //
+    // <AppName> is the process name until the application name from the init params
+    // is plumbed through (see the follow-up commit for it).
+    NSMenu* ApplyDefaultMenu(NSString* appName)
+    {
+        NSMenu* mainMenu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
+
+        NSMenu* appMenu = AddSubmenu(mainMenu, appName);
+        AddItem(appMenu, [@"About " stringByAppendingString:appName], @selector(orderFrontStandardAboutPanel:));
+        AddSeparator(appMenu);
+        AddItem(appMenu, [@"Hide " stringByAppendingString:appName], @selector(hide:), @"h");
+        NSMenuItem* hideOthersItem = AddItem(appMenu, @"Hide Others", @selector(hideOtherApplications:), @"h");
+        [hideOthersItem setKeyEquivalentModifierMask:NSEventModifierFlagCommand | NSEventModifierFlagOption];
+        AddItem(appMenu, @"Show All", @selector(unhideAllApplications:));
+        AddSeparator(appMenu);
+        AddItem(appMenu, [@"Quit " stringByAppendingString:appName], @selector(terminate:), @"q");
+
+        NSMenu* editMenu = AddSubmenu(mainMenu, @"Edit");
+        AddItem(editMenu, @"Undo", @selector(undo:), @"z");
+        NSMenuItem* redoItem = AddItem(editMenu, @"Redo", @selector(redo:), @"z");
+        [redoItem setKeyEquivalentModifierMask:NSEventModifierFlagCommand | NSEventModifierFlagShift];
+        AddSeparator(editMenu);
+        AddItem(editMenu, @"Cut", @selector(cut:), @"x");
+        AddItem(editMenu, @"Copy", @selector(copy:), @"c");
+        AddItem(editMenu, @"Paste", @selector(paste:), @"v");
+        AddItem(editMenu, @"Delete", @selector(delete:));
+        AddItem(editMenu, @"Select All", @selector(selectAll:), @"a");
+
+        NSMenu* windowMenu = AddSubmenu(mainMenu, @"Window");
+        AddItem(windowMenu, @"Minimize", @selector(performMiniaturize:), @"m");
+        AddItem(windowMenu, @"Zoom", @selector(performZoom:));
+        AddSeparator(windowMenu);
+        AddItem(windowMenu, @"Close", @selector(performClose:), @"w");
+        AddSeparator(windowMenu);
+        AddItem(windowMenu, @"Bring All to Front", @selector(arrangeInFront:));
+
+        // Temporary diagnostics: proves the expected structure without opening menus.
+        std::fprintf(
+            stderr,
+            "PhotinoX:menu: default menu structure | appItems=%ld | editItems=%ld | windowItems=%ld | appTitle=%s\n",
+            static_cast<long>([appMenu numberOfItems]),
+            static_cast<long>([editMenu numberOfItems]),
+            static_cast<long>([windowMenu numberOfItems]),
+            [[mainMenu itemAtIndex:0].title UTF8String]);
+        std::fflush(stderr);
+
+        [NSApp setWindowsMenu:windowMenu];
+        [NSApp setMainMenu:mainMenu];
+
+        return mainMenu;
+    }
 }
 
 void PhotinoX::Native::ApplyDefaultApplicationMenuIfNeeded()
@@ -37,85 +153,25 @@ void PhotinoX::Native::ApplyDefaultApplicationMenuIfNeeded()
     // Do not rely on the caller having created NSApplication already.
     EnsureApplication();
 
-    if (defaultApplicationMenuApplied.exchange(true))
+    if (defaultApplicationMenuApplied.load())
         return;
 
     LogMenuStage("ApplyDefaultApplicationMenuIfNeeded: entered");
 
-    if (!NSApp)
-    {
-        std::fprintf(
-            stderr,
-            "PhotinoX:menu: WARNING NSApplication is nil at ApplyDefaultApplicationMenuIfNeeded(); [NSApp setMainMenu:] will be ignored.\n");
-        std::fflush(stderr);
-
-        // Allow a later call (after NSApplication exists) to try again.
-        defaultApplicationMenuApplied.store(false);
-        return;
-    }
+    // EnsureApplication() guarantees NSApplication; fail loudly if that changes.
+    assert(NSApp);
 
     @autoreleasepool
     {
         NSString* appName = [[NSProcessInfo processInfo] processName];
 
-        NSMenu* mainMenu = [[[NSMenu alloc] init] autorelease];
-
-        NSMenuItem* mainMenuItem = [[[NSMenuItem alloc] init] autorelease];
-        [mainMenu addItem: mainMenuItem];
-
-        NSMenu* mainSubMenu = [[[NSMenu alloc] init] autorelease];
-        [mainMenuItem setSubmenu:mainSubMenu];
-
-        // Add SelectAll, Cut, Copy & Paste Menu items to new edit menu
-        // NSMenuItem *editMenuItem = [[
-        //     [NSMenuItem alloc]
-        //     initWithTitle: @"Edit"
-        //     action: nil
-        //     keyEquivalent: @""
-        // ] autorelease];
-        // [mainMenu addItem: editMenuItem];
-
-        // NSMenu *editSubMenu = [[NSMenu new] autorelease];
-        // [editMenuItem setSubmenu: editSubMenu];
-
-        NSMenuItem* selectMenuItem = [[[NSMenuItem alloc]
-            initWithTitle:@"Select All"
-            action:@selector(selectAll:)
-            keyEquivalent:@"a"] autorelease];
-        // [editSubMenu addItem: selectMenuItem];
-        [mainSubMenu addItem:selectMenuItem];
-
-        NSMenuItem* cutMenuItem = [[[NSMenuItem alloc]
-            initWithTitle:@"Cut"
-            action:@selector(cut:)
-            keyEquivalent:@"x"] autorelease];
-        // [editSubMenu addItem: cutMenuItem];
-        [mainSubMenu addItem:cutMenuItem];
-
-        NSMenuItem* copyMenuItem = [[[NSMenuItem alloc]
-            initWithTitle:@"Copy"
-            action:@selector(copy:)
-            keyEquivalent:@"c"] autorelease];
-        // [editSubMenu addItem: copyMenuItem];
-        [mainSubMenu addItem:copyMenuItem];
-
-        NSMenuItem* pasteMenuItem = [[[NSMenuItem alloc]
-            initWithTitle:@"Paste"
-            action:@selector(paste:)
-            keyEquivalent:@"v"] autorelease];
-        // [editSubMenu addItem: pasteMenuItem];
-        [mainSubMenu addItem:pasteMenuItem];
-
-        // Add Quit Menu Item
-        NSMenuItem* quitMenuItem = [[[NSMenuItem alloc]
-            initWithTitle:[@"Quit " stringByAppendingString:appName]
-            action:@selector(terminate:)
-            keyEquivalent:@"q"] autorelease];
-        [mainSubMenu addItem:quitMenuItem];
-
         LogMenuStage("ApplyDefaultApplicationMenuIfNeeded: before setMainMenu");
 
-        [NSApp setMainMenu:mainMenu];
+        ApplyDefaultMenu(appName);
+
+        // Marked only after the menu is really installed: a failed build must not
+        // silently look "applied" on the next call.
+        defaultApplicationMenuApplied.store(true);
 
         LogMenuStage("ApplyDefaultApplicationMenuIfNeeded: applied");
     }
