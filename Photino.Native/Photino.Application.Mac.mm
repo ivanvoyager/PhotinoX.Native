@@ -120,7 +120,8 @@ int PhotinoApplication::RunCore() noexcept
 
     @autoreleasepool
     {
-        ApplyDefaultApplicationMenuIfNeeded();
+        // The init params are applied by now, so the real application name is known.
+        ApplyDefaultApplicationMenuIfNeeded(options_.applicationName);
 
         // Temporary diagnostics for the native menu work.
         NSMenu* mainMenu = [NSApp mainMenu];
