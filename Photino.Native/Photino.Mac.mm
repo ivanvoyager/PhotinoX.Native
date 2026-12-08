@@ -43,94 +43,125 @@ namespace
             mainMenu ? static_cast<long>([mainMenu numberOfItems]) : 0L);
         std::fflush(stderr);
     }
+
+    std::atomic<bool> defaultApplicationMenuApplied{false};
+
+    // [NSApplication sharedApplication] is idempotent and setActivationPolicy: is
+    // safe to repeat, so this can run from any entry point.
+    void EnsureApplication()
+    {
+        NSApplication* application = [NSApplication sharedApplication];
+        [application setActivationPolicy:NSApplicationActivationPolicyRegular];
+    }
+}
+
+// Installs the framework default application menu. Idempotent: the menu is built
+// once per application run and skipped when NSApplication does not exist yet.
+void PhotinoX::Native::ApplyDefaultApplicationMenuIfNeeded()
+{
+    if (defaultApplicationMenuApplied.exchange(true))
+        return;
+
+    LogMenuStage("ApplyDefaultApplicationMenuIfNeeded: entered");
+
+    if (!NSApp)
+    {
+        std::fprintf(
+            stderr,
+            "PhotinoX:menu: WARNING NSApplication is nil at ApplyDefaultApplicationMenuIfNeeded(); [NSApp setMainMenu:] will be ignored.\n");
+        std::fflush(stderr);
+
+        // Allow a later call (after NSApplication exists) to try again.
+        defaultApplicationMenuApplied.store(false);
+        return;
+    }
+
+    @autoreleasepool
+    {
+        NSString* appName = [[NSProcessInfo processInfo] processName];
+
+        NSMenu* mainMenu = [[[NSMenu alloc] init] autorelease];
+
+        NSMenuItem* mainMenuItem = [[[NSMenuItem alloc] init] autorelease];
+        [mainMenu addItem: mainMenuItem];
+
+        NSMenu* mainSubMenu = [[[NSMenu alloc] init] autorelease];
+        [mainMenuItem setSubmenu:mainSubMenu];
+
+        // Add SelectAll, Cut, Copy & Paste Menu items to new edit menu
+        // NSMenuItem *editMenuItem = [[
+        //     [NSMenuItem alloc]
+        //     initWithTitle: @"Edit"
+        //     action: nil
+        //     keyEquivalent: @""
+        // ] autorelease];
+        // [mainMenu addItem: editMenuItem];
+
+        // NSMenu *editSubMenu = [[NSMenu new] autorelease];
+        // [editMenuItem setSubmenu: editSubMenu];
+
+        NSMenuItem* selectMenuItem = [[[NSMenuItem alloc]
+            initWithTitle:@"Select All"
+            action:@selector(selectAll:)
+            keyEquivalent:@"a"] autorelease];
+        // [editSubMenu addItem: selectMenuItem];
+        [mainSubMenu addItem:selectMenuItem];
+
+        NSMenuItem* cutMenuItem = [[[NSMenuItem alloc]
+            initWithTitle:@"Cut"
+            action:@selector(cut:)
+            keyEquivalent:@"x"] autorelease];
+        // [editSubMenu addItem: cutMenuItem];
+        [mainSubMenu addItem:cutMenuItem];
+
+        NSMenuItem* copyMenuItem = [[[NSMenuItem alloc]
+            initWithTitle:@"Copy"
+            action:@selector(copy:)
+            keyEquivalent:@"c"] autorelease];
+        // [editSubMenu addItem: copyMenuItem];
+        [mainSubMenu addItem:copyMenuItem];
+
+        NSMenuItem* pasteMenuItem = [[[NSMenuItem alloc]
+            initWithTitle:@"Paste"
+            action:@selector(paste:)
+            keyEquivalent:@"v"] autorelease];
+        // [editSubMenu addItem: pasteMenuItem];
+        [mainSubMenu addItem:pasteMenuItem];
+
+        // Add Quit Menu Item
+        NSMenuItem* quitMenuItem = [[[NSMenuItem alloc]
+            initWithTitle:[@"Quit " stringByAppendingString:appName]
+            action:@selector(terminate:)
+            keyEquivalent:@"q"] autorelease];
+        [mainSubMenu addItem:quitMenuItem];
+
+        LogMenuStage("ApplyDefaultApplicationMenuIfNeeded: before setMainMenu");
+
+        [NSApp setMainMenu:mainMenu];
+
+        LogMenuStage("ApplyDefaultApplicationMenuIfNeeded: applied");
+    }
+}
+
+// Allows the default menu to be installed again on the next application run.
+void PhotinoX::Native::ResetDefaultApplicationMenuState()
+{
+    defaultApplicationMenuApplied.store(false);
 }
 
 //Creates an instance of the 'application' under which, all windows will run
-//Only called once!
 void Photino::Register()
 {
     assert([NSThread isMainThread]);
     if (![NSThread isMainThread])
         std::abort();
 
-    static std::once_flag flag;
-    std::call_once(flag, [] {
-        @autoreleasepool
-        {
-            LogMenuStage("Register: entered");
+    // NSApplication must exist before the menu can be installed. Register() runs
+    // from the window constructor, which may happen before PhotinoApplication
+    // exists, so the application is created here instead of being expected.
+    EnsureApplication();
 
-            NSString* appName = [[NSProcessInfo processInfo] processName];
-
-            NSMenu* mainMenu = [[[NSMenu alloc] init] autorelease];
-
-            NSMenuItem* mainMenuItem = [[[NSMenuItem alloc] init] autorelease];
-            [mainMenu addItem: mainMenuItem];
-
-            NSMenu* mainSubMenu = [[[NSMenu alloc] init] autorelease];
-            [mainMenuItem setSubmenu:mainSubMenu];
-
-            // Add SelectAll, Cut, Copy & Paste Menu items to new edit menu
-            // NSMenuItem *editMenuItem = [[
-            //     [NSMenuItem alloc]
-            //     initWithTitle: @"Edit"
-            //     action: nil
-            //     keyEquivalent: @""
-            // ] autorelease];
-            // [mainMenu addItem: editMenuItem];
-
-            // NSMenu *editSubMenu = [[NSMenu new] autorelease];
-            // [editMenuItem setSubmenu: editSubMenu];
-
-            NSMenuItem* selectMenuItem = [[[NSMenuItem alloc]
-                initWithTitle:@"Select All"
-                action:@selector(selectAll:)
-                keyEquivalent:@"a"] autorelease];
-            // [editSubMenu addItem: selectMenuItem];
-            [mainSubMenu addItem:selectMenuItem];
-
-            NSMenuItem* cutMenuItem = [[[NSMenuItem alloc]
-                initWithTitle:@"Cut"
-                action:@selector(cut:)
-                keyEquivalent:@"x"] autorelease];
-            // [editSubMenu addItem: cutMenuItem];
-            [mainSubMenu addItem:cutMenuItem];
-
-            NSMenuItem* copyMenuItem = [[[NSMenuItem alloc]
-                initWithTitle:@"Copy"
-                action:@selector(copy:)
-                keyEquivalent:@"c"] autorelease];
-            // [editSubMenu addItem: copyMenuItem];
-            [mainSubMenu addItem:copyMenuItem];
-
-            NSMenuItem* pasteMenuItem = [[[NSMenuItem alloc]
-                initWithTitle:@"Paste"
-                action:@selector(paste:)
-                keyEquivalent:@"v"] autorelease];
-            // [editSubMenu addItem: pasteMenuItem];
-            [mainSubMenu addItem:pasteMenuItem];
-
-            // Add Quit Menu Item
-            NSMenuItem* quitMenuItem = [[[NSMenuItem alloc]
-                initWithTitle:[@"Quit " stringByAppendingString:appName]
-                action:@selector(terminate:)
-                keyEquivalent:@"q"] autorelease];
-            [mainSubMenu addItem:quitMenuItem];
-
-            if (!NSApp)
-            {
-                std::fprintf(
-                    stderr,
-                    "PhotinoX:menu: WARNING NSApplication is nil at Register(); [NSApp setMainMenu:] will be ignored.\n");
-                std::fflush(stderr);
-            }
-
-            LogMenuStage("Register: before setMainMenu");
-
-            [NSApp setMainMenu:mainMenu];
-
-            LogMenuStage("Register: after setMainMenu");
-        }
-    });
+    ApplyDefaultApplicationMenuIfNeeded();
 }
 
 Photino::Photino(PhotinoInitParams* initParams) : platform_(std::make_unique<MacState>())

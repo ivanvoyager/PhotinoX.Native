@@ -1,3 +1,4 @@
+#include "Photino.h"
 #include "Photino.Application.h"
 #include "Photino.Application.InitParams.h"
 #include "Photino.Application.NotificationDispatch.h"
@@ -100,6 +101,8 @@ int PhotinoApplication::RunCore() noexcept
 
     @autoreleasepool
     {
+        ApplyDefaultApplicationMenuIfNeeded();
+
         // Temporary diagnostics for the native menu work.
         NSMenu* mainMenu = [NSApp mainMenu];
         std::fprintf(
@@ -118,6 +121,7 @@ int PhotinoApplication::RunCore() noexcept
 
 void PhotinoApplication::UninitializeCore() noexcept
 {
+    ResetDefaultApplicationMenuState();
 }
 
 void PhotinoApplication::StopApplicationLoop() noexcept

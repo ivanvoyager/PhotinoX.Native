@@ -39,6 +39,16 @@ namespace PhotinoX::Native
     struct MacState;
 #endif
 
+#if defined(__APPLE__)
+    // Installs the framework default macOS application menu. No-op when the menu
+    // has already been applied for the current application run, and also when
+    // NSApplication does not exist yet.
+    void ApplyDefaultApplicationMenuIfNeeded();
+
+    // Allows the default application menu to be installed again on the next run.
+    void ResetDefaultApplicationMenuState();
+#endif
+
     class PhotinoDialog;
 
     class Photino
