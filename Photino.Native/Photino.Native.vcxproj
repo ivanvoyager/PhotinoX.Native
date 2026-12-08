@@ -330,7 +330,7 @@
     <ClInclude Include="Photino.Mac.Dialog.Icons.h" />
     <ClInclude Include="Photino.Mac.Debug.h" />
     <ClInclude Include="Photino.Application.Mac.h" />
-    <ClInclude Include="Photino.Mac.Menu.h" />
+    <ClInclude Include="Photino.Application.Mac.Menu.h" />
     <ClInclude Include="Photino.Mac.NavigationDelegate.h" />
     <ClInclude Include="Photino.Application.Mac.NotificationDelegate.h" />
     <ClInclude Include="Photino.Mac.NSWindowBorderless.h" />
@@ -357,7 +357,7 @@
     <None Include="Photino.Mac.Browser.mm" />
     <None Include="Photino.Mac.Dialog.Icons.mm" />
     <None Include="Photino.Mac.Dialog.mm" />
-    <None Include="Photino.Mac.Menu.mm" />
+    <None Include="Photino.Application.Mac.Menu.mm" />
     <None Include="Photino.Mac.mm" />
     <None Include="Photino.Mac.NavigationDelegate.mm" />
     <None Include="Photino.Application.Mac.NotificationDelegate.mm" />

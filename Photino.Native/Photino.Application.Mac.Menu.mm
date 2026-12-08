@@ -3,7 +3,7 @@
 #import <Cocoa/Cocoa.h>
 
 #include "Photino.Application.Mac.h"
-#include "Photino.Mac.Menu.h"
+#include "Photino.Application.Mac.Menu.h"
 
 #include <atomic>
 #include <cstdio>

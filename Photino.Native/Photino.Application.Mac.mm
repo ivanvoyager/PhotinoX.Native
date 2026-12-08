@@ -3,7 +3,7 @@
 #include "Photino.Application.NotificationDispatch.h"
 #include "Photino.Application.Mac.h"
 #include "Photino.Application.Mac.State.h"
-#include "Photino.Mac.Menu.h"
+#include "Photino.Application.Mac.Menu.h"
 #include "Photino.Strings.h"
 
 #import <UserNotifications/UserNotifications.h>

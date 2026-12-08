@@ -10,8 +10,8 @@
 
 #include "Photino.h"
 #include "Photino.Application.Mac.h"
+#include "Photino.Application.Mac.Menu.h"
 #include "Photino.Mac.State.h"
-#include "Photino.Mac.Menu.h"
 #include "Photino.Callbacks.h"
 #include "Photino.Dialog.h"
 #include "Photino.Strings.h"
