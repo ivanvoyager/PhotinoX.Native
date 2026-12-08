@@ -1255,6 +1255,11 @@ void PhotinoX::Native::RunMenuSmoke(Photino* window)
     windowMenuItems.push_back(makeItem("smoke.own.window", 202, "Window", PhotinoMenuItemType::Submenu, PhotinoMenuItemRole::WindowMenu, -1));
     windowMenuItems.push_back(makeItem("smoke.own.close", 203, "Close", PhotinoMenuItemType::Command, PhotinoMenuItemRole::CloseWindow, 2));
 
+    // "window" makes the smoke install a window menu too: the bar then shows the window
+    // tree instead of the application tree, which is what the key window rule is about.
+    const char* const mode = std::getenv("PHOTINOX_MENU_SMOKE");
+    const bool withWindowMenu = mode != nullptr && std::strcmp(mode, "window") == 0;
+
     int iterations = 1;
     if (const char* value = std::getenv("PHOTINOX_MENU_SMOKE_ITERATIONS"))
     {
@@ -1267,9 +1272,14 @@ void PhotinoX::Native::RunMenuSmoke(Photino* window)
     for (int index = 0; index < iterations - 1; ++index)
     {
         SetApplicationMenu(mainMenuItems.data(), static_cast<int32_t>(mainMenuItems.size()));
-        SetWindowMenu(window, windowMenuItems.data(), static_cast<int32_t>(windowMenuItems.size()));
+
+        if (withWindowMenu)
+            SetWindowMenu(window, windowMenuItems.data(), static_cast<int32_t>(windowMenuItems.size()));
+
         SetApplicationMenu(nullptr, 0);
-        SetWindowMenu(window, nullptr, 0);
+
+        if (withWindowMenu)
+            SetWindowMenu(window, nullptr, 0);
     }
 
     SetMenuItemInvokedCallback([](void*, void*, int32_t commandId) {
@@ -1277,10 +1287,12 @@ void PhotinoX::Native::RunMenuSmoke(Photino* window)
     }, nullptr);
 
     SetApplicationMenu(mainMenuItems.data(), static_cast<int32_t>(mainMenuItems.size()));
-    SetWindowMenu(window, windowMenuItems.data(), static_cast<int32_t>(windowMenuItems.size()));
+
+    if (withWindowMenu)
+        SetWindowMenu(window, windowMenuItems.data(), static_cast<int32_t>(windowMenuItems.size()));
 
     std::fprintf(stderr, "PhotinoX:menu-smoke: installed iterations=%d windowMenu=%d\n",
-                 iterations, window != nullptr ? 1 : 0);
+                 iterations, withWindowMenu && window != nullptr ? 1 : 0);
 }
 
 #endif
