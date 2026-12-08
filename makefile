@@ -90,6 +90,7 @@ build-photino-mac-universal: generate-version-header | $(DEST_PATH_X64)
 		$(SRC)/Photino.Strings.cpp \
 		$(SRC)/Photino.Mac.Browser.mm \
 		$(SRC)/Photino.Mac.Window.mm \
+		$(SRC)/Photino.Mac.Menu.mm \
 		$(SRC)/Photino.Mac.mm \
 		$(SRC)/Exports.cpp \
 		$(SRC)/Exports.Application.cpp \

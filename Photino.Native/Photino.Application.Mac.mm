@@ -1,8 +1,9 @@
-#include "Photino.h"
 #include "Photino.Application.h"
 #include "Photino.Application.InitParams.h"
 #include "Photino.Application.NotificationDispatch.h"
+#include "Photino.Application.Mac.h"
 #include "Photino.Application.Mac.State.h"
+#include "Photino.Mac.Menu.h"
 #include "Photino.Strings.h"
 
 #import <UserNotifications/UserNotifications.h>
@@ -15,6 +16,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
 
 using namespace PhotinoX::Native;
 
@@ -23,13 +25,30 @@ namespace
     NSString* const PhotinoNotificationCategoryIdentifier = @"PhotinoX.Notification";
 }
 
+// Returns the shared NSApplication instance and applies the Regular activation
+// policy once per process. This is the only place that creates NSApplication.
+NSApplication* PhotinoX::Native::EnsureApplication()
+{
+    assert([NSThread isMainThread]);
+
+    NSApplication* application = [NSApplication sharedApplication];
+
+    static std::once_flag policyFlag;
+    std::call_once(policyFlag, [application]
+    {
+        [application setActivationPolicy:NSApplicationActivationPolicyRegular];
+    });
+
+    return application;
+}
+
 PhotinoApplication::PhotinoApplication() : platform_(std::make_unique<MacApplicationState>())
 {
     platform_->appDelegate = [[AppDelegate alloc] init];
 
-    NSApplication* application = [NSApplication sharedApplication];
+    // NSApplication is created only by EnsureApplication(); the delegate stays owned here.
+    NSApplication* application = EnsureApplication();
     [application setDelegate:platform_->appDelegate];
-    [application setActivationPolicy:NSApplicationActivationPolicyRegular];
 
     // Temporary diagnostics for the native menu work.
     std::fprintf(
