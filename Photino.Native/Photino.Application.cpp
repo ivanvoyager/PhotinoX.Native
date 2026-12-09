@@ -488,7 +488,10 @@ bool PhotinoApplication::RegisterWindow(Photino* photino)
 
 void PhotinoApplication::UnregisterWindow(Photino* photino) noexcept
 {
-    assert(CheckAccess());
+    // Before the loop starts there is no dispatcher thread, and the only thread touching the
+    // list is the caller's: same rule as RegisterWindow, so a window shown before Run() can
+    // also be closed before Run() instead of tripping this assert.
+    assert(CheckAccess() || !IsRunning());
     assert(photino);
     if (!photino) return;
 
@@ -510,11 +513,15 @@ void PhotinoApplication::UnregisterWindow(Photino* photino) noexcept
 
 bool PhotinoApplication::GetWindows(void** states, int* count) const
 {
-    assert(CheckAccess());
+    // Same exception as RegisterWindow and UnregisterWindow: before the loop starts the list
+    // is owned by the calling thread, so reading it is safe.
+    const bool hasAccess = CheckAccess() || !IsRunning();
+
+    assert(hasAccess);
     assert(states);
     assert(count);
 
-    if (!states || !count || !CheckAccess())
+    if (!states || !count || !hasAccess)
         return false;
 
     *states = nullptr;
