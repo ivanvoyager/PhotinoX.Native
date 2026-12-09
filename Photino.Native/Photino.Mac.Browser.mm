@@ -260,6 +260,25 @@ void Photino::SetZoom(int zoom)
     [platform_->webView setMagnification:newZoom];
 }
 
+bool Photino::CanReloadWebView() const
+{
+    if (!platform_->webView) return false;
+
+    // A document loaded with LoadString has no URL of its own: WKWebView reports about:blank,
+    // and reload() would navigate there, leaving an empty window.
+    NSURL* const url = [platform_->webView URL];
+    if (!url) return false;
+
+    return ![[url absoluteString] isEqualToString:@"about:blank"];
+}
+
+void Photino::ReloadWebView() const
+{
+    if (!CanReloadWebView()) return;
+
+    [platform_->webView reload];
+}
+
 void Photino::GetDevToolsEnabled(bool* enabled) const
 {
     assert(enabled);

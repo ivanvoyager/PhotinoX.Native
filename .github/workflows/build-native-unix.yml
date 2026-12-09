@@ -118,7 +118,11 @@ jobs:
 
   # -------- macOS (universal: x64+arm64) --------
   build-macos:
-    runs-on: macos-latest
+    # macos-15: oldest image GitHub provides, and not oversubscribed like
+    # macos-latest. The minimum macOS for consumers comes from
+    # -mmacosx-version-min in the Makefile, not from the image; the step below
+    # fails if the linker wrote a newer minos.
+    runs-on: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -128,6 +132,28 @@ jobs:
           make mac-universal
           ls -la ./lib/x64 || true
           file ./lib/x64/PhotinoX.Native.dylib || true
+
+      - name: Inspect macOS deployment target
+        run: |
+          DYLD=./lib/x64/PhotinoX.Native.dylib
+          # Keep in sync with MACOSX_DEPLOYMENT_TARGET in the Makefile.
+          BASELINE_MAJOR=12
+
+          for ARCH in x86_64 arm64; do
+            INFO=$(otool -arch "$ARCH" -l "$DYLD" | grep -A 3 LC_BUILD_VERSION | tr '\n' ' ')
+            echo "== $ARCH =="
+            otool -arch "$ARCH" -l "$DYLD" | grep -A 3 LC_BUILD_VERSION || true
+
+            MINOS=$(echo "$INFO" | sed -n 's/.*minos \([0-9][0-9.]*\).*/\1/p')
+            if [ -z "$MINOS" ]; then
+              echo "ERROR: $ARCH slice has no LC_BUILD_VERSION minos"
+              exit 1
+            fi
+            if [ "${MINOS%%.*}" -gt "$BASELINE_MAJOR" ]; then
+              echo "ERROR: $ARCH slice requires macOS $MINOS, baseline is ${BASELINE_MAJOR}.0"
+              exit 1
+            fi
+          done
 
       - name: Normalize layout for .nuspec (osx-x64/ and osx-arm64/)
         run: |

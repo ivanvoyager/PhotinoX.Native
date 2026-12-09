@@ -6,6 +6,13 @@ SOFLAGS ?= -shared -fPIC
 # Debug example:
 #   make linux-x64 CXXFLAGS="-std=c++20 -Wall -O0 -g"
 
+# Minimum supported macOS (LC_BUILD_VERSION minos). 12.0 = Monterey, the minimum
+# for .NET 9/10. Without it clang uses the SDK default of the build machine, which
+# made the shipped dylib require macOS 26 when built on macos-latest.
+MACOSX_DEPLOYMENT_TARGET ?= 12.0
+export MACOSX_DEPLOYMENT_TARGET
+MACOSX_MIN_FLAG = -mmacosx-version-min=$(MACOSX_DEPLOYMENT_TARGET)
+
 # Source layout
 SRC=./Photino.Native
 SRC_SHARED=$(SRC)/Shared
@@ -65,6 +72,7 @@ build-photino-mac-universal: generate-version-header | $(DEST_PATH_X64)
 	$(CXX) $(CXXFLAGS) $(SOFLAGS) $(LDFLAGS) \
 		-arch x86_64 \
 		-arch arm64 \
+		$(MACOSX_MIN_FLAG) \
 		-framework Cocoa \
 		-framework WebKit \
 		-framework UserNotifications \
@@ -96,6 +104,7 @@ build-photino-mac-universal: generate-version-header | $(DEST_PATH_X64)
 		$(SRC)/Exports.Application.cpp \
 		$(SRC)/Exports.Application.Notifications.cpp \
 		$(SRC)/Exports.Browser.cpp \
+		$(SRC)/Exports.Menu.cpp \
 		$(SRC)/Exports.Dialogs.mm \
 		$(SRC)/Exports.Memory.cpp \
 		$(SRC)/Exports.Window.cpp && \
@@ -127,6 +136,7 @@ build-photino-linux-x64: generate-version-header | $(DEST_PATH_X64)
 		$(SRC)/Exports.Application.cpp \
 		$(SRC)/Exports.Application.Notifications.cpp \
 		$(SRC)/Exports.Browser.cpp \
+		$(SRC)/Exports.Menu.cpp \
 		$(SRC)/Exports.Dialogs.cpp \
 		$(SRC)/Exports.Memory.cpp \
 		$(SRC)/Exports.Window.cpp \
@@ -153,6 +163,7 @@ build-photino-linux-arm64: generate-version-header | $(DEST_PATH_ARM64)
 		$(SRC)/Exports.Application.cpp \
 		$(SRC)/Exports.Application.Notifications.cpp \
 		$(SRC)/Exports.Browser.cpp \
+		$(SRC)/Exports.Menu.cpp \
 		$(SRC)/Exports.Dialogs.cpp \
 		$(SRC)/Exports.Memory.cpp \
 		$(SRC)/Exports.Window.cpp \

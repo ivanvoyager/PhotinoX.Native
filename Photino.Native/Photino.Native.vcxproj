@@ -301,6 +301,7 @@
     <None Include="Photino.Linux.Dialog.cpp" />
     <ClCompile Include="Exports.Dialogs.cpp" />
     <ClCompile Include="Exports.Memory.cpp" />
+    <ClCompile Include="Exports.Menu.cpp" />
     <ClCompile Include="Exports.Window.cpp" />
     <ClCompile Include="Photino.Memory.cpp" />
     <ClCompile Include="Photino.Strings.cpp" />
@@ -323,6 +324,7 @@
     <ClInclude Include="Photino.Geometry.h" />
     <ClInclude Include="Photino.h" />
     <ClInclude Include="Photino.InitParams.h" />
+    <ClInclude Include="Photino.Menu.h" />
     <ClInclude Include="Photino.Linux.Debug.h" />
     <ClInclude Include="Photino.Linux.Internal.h" />
     <ClInclude Include="Photino.Linux.State.h" />
