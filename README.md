@@ -101,6 +101,20 @@ PhotinoX.Native builds with MSBuild on Windows and the included makefile on Linu
 > - [`.github/workflows/build-native-win.yml`](https://github.com/ivanvoyager/PhotinoX.Native/blob/master/.github/workflows/build-native-win.yml) (build + pack + upload `win-x64`/`win-ARM64`)  
 > - [`.github/workflows/build-native-unix.yml`](https://github.com/ivanvoyager/PhotinoX.Native/blob/master/.github/workflows/build-native-unix.yml) (build + pack + upload `linux-x64`/`linux-arm64` and `osx-x64`/`osx-arm64`)
 
+### Assertions and release builds (Linux and macOS)
+
+The makefile keeps the native `assert` checks enabled by default, so a local build reports a broken native contract instead of silently ignoring it. The binaries that go into the NuGet package are built with `RELEASE=1`, which defines `NDEBUG`:
+
+```sh
+make mac-universal            # local build, assertions enabled (default)
+make mac-universal RELEASE=1  # release build, assertions compiled out
+make linux-x64 RELEASE=1      # same for Linux (also linux-arm64)
+```
+
+Every make build prints which mode it uses (`Assertion checks: enabled|disabled`). The Unix CI workflows pass `RELEASE=1` and additionally fail the job if the produced binary still references `__assert_rtn`/`__assert_fail`, because an `abort()` inside a shipped library is not an acceptable way to report a contract violation.
+
+Windows is unaffected: the `Release` configuration in `Photino.Native.vcxproj` already defines `NDEBUG`.
+
 ## Windows
 
 Requirements:
