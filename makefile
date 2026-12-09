@@ -11,7 +11,8 @@ SOFLAGS ?= -shared -fPIC
 # Release artifacts are built with RELEASE=1 (see .github/workflows/build-native-unix.yml):
 # a contract assertion must not abort() the host process inside a shipped library.
 # Windows is not affected here: MSBuild Release already defines NDEBUG in the project.
-# An explicit CXXFLAGS on the command line wins over both branches.
+# An explicit CXXFLAGS on the command line wins over both branches, which also drops the
+# -UNDEBUG below: `make CXXFLAGS="-O2 -DNDEBUG"` builds without assertions even without RELEASE=1.
 ifeq ($(RELEASE),1)
 CXXFLAGS += -DNDEBUG
 ASSERTIONS = disabled
