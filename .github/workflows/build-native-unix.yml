@@ -22,8 +22,20 @@ jobs:
 
       - name: Build linux-x64
         run: |
-          make clean-x64 build-photino-linux-x64
+          make clean-x64 build-photino-linux-x64 RELEASE=1
           ls -la ./lib/x64 || true
+
+      - name: Verify assertions are disabled in linux-x64
+        run: |
+          SO=./lib/x64/PhotinoX.Native.so
+
+          echo "Undefined assertion symbols in $SO:"
+          nm -uD "$SO" | grep -E '__assert_(fail|rtn)' || echo "  none"
+
+          if nm -uD "$SO" | grep -qE '__assert_(fail|rtn)'; then
+            echo "ERROR: $SO still calls assert(); a shipped library must be built with RELEASE=1"
+            exit 1
+          fi
 
       - name: Inspect linux-x64 native dependencies
         run: |
@@ -76,8 +88,20 @@ jobs:
 
       - name: Build linux-arm64
         run: |
-          make clean-arm64 build-photino-linux-arm64
+          make clean-arm64 build-photino-linux-arm64 RELEASE=1
           ls -la ./lib/arm64 || true
+
+      - name: Verify assertions are disabled in linux-arm64
+        run: |
+          SO=./lib/arm64/PhotinoX.Native.so
+
+          echo "Undefined assertion symbols in $SO:"
+          nm -uD "$SO" | grep -E '__assert_(fail|rtn)' || echo "  none"
+
+          if nm -uD "$SO" | grep -qE '__assert_(fail|rtn)'; then
+            echo "ERROR: $SO still calls assert(); a shipped library must be built with RELEASE=1"
+            exit 1
+          fi
 
       - name: Inspect linux-arm64 native dependencies
         run: |
@@ -129,9 +153,21 @@ jobs:
 
       - name: Build macOS universal dylib
         run: |
-          make mac-universal
+          make mac-universal RELEASE=1
           ls -la ./lib/x64 || true
           file ./lib/x64/PhotinoX.Native.dylib || true
+
+      - name: Verify assertions are disabled in the macOS dylib
+        run: |
+          DYLD=./lib/x64/PhotinoX.Native.dylib
+
+          echo "Undefined assertion symbols in $DYLD (both slices):"
+          nm -u "$DYLD" | grep -E '__assert_(fail|rtn)' || echo "  none"
+
+          if nm -u "$DYLD" | grep -qE '__assert_(fail|rtn)'; then
+            echo "ERROR: $DYLD still calls assert(); a shipped library must be built with RELEASE=1"
+            exit 1
+          fi
 
       - name: Inspect macOS deployment target
         run: |

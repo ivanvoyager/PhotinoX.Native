@@ -6,6 +6,20 @@ SOFLAGS ?= -shared -fPIC
 # Debug example:
 #   make linux-x64 CXXFLAGS="-std=c++20 -Wall -O0 -g"
 
+# Assertions are enabled by default. A plain `make` is what a developer runs after
+# cloning, and a violated contract is better reported than silently ignored.
+# Release artifacts are built with RELEASE=1 (see .github/workflows/build-native-unix.yml):
+# a contract assertion must not abort() the host process inside a shipped library.
+# Windows is not affected here: MSBuild Release already defines NDEBUG in the project.
+# An explicit CXXFLAGS on the command line wins over both branches.
+ifeq ($(RELEASE),1)
+CXXFLAGS += -DNDEBUG
+ASSERTIONS = disabled
+else
+CXXFLAGS += -UNDEBUG
+ASSERTIONS = enabled
+endif
+
 # Minimum supported macOS (LC_BUILD_VERSION minos). 12.0 = Monterey, the minimum
 # for .NET 9/10. Without it clang uses the SDK default of the build machine, which
 # made the shipped dylib require macOS 26 when built on macos-latest.
@@ -68,6 +82,7 @@ build-photino-windows:
 
 # macOS: universal dylib (x86_64 + arm64)
 build-photino-mac-universal: generate-version-header | $(DEST_PATH_X64)
+	@echo "Assertion checks: $(ASSERTIONS) (pass RELEASE=1 to build a shippable artifact)"
 	cp $(SRC)/Exports.Dialogs.cpp $(SRC)/Exports.Dialogs.mm && \
 	$(CXX) $(CXXFLAGS) $(SOFLAGS) $(LDFLAGS) \
 		-arch x86_64 \
@@ -117,6 +132,7 @@ install-linux-dependencies:
 
 # Linux x64 .so
 build-photino-linux-x64: generate-version-header | $(DEST_PATH_X64)
+	@echo "Assertion checks: $(ASSERTIONS) (pass RELEASE=1 to build a shippable artifact)"
 	$(CXX) $(CXXFLAGS) $(SOFLAGS) $(LDFLAGS) \
 		-o $(DEST_PATH_X64)/$(DEST_FILE).so \
 		$(SRC)/Photino.Callbacks.cpp \
@@ -144,6 +160,7 @@ build-photino-linux-x64: generate-version-header | $(DEST_PATH_X64)
 
 # Linux arm64 .so (native on arm64 host; for cross, override CXX/PKG_CONFIG_PATH)
 build-photino-linux-arm64: generate-version-header | $(DEST_PATH_ARM64)
+	@echo "Assertion checks: $(ASSERTIONS) (pass RELEASE=1 to build a shippable artifact)"
 	$(CXX) $(CXXFLAGS) $(SOFLAGS) $(LDFLAGS) \
 		-o $(DEST_PATH_ARM64)/$(DEST_FILE).so \
 		$(SRC)/Photino.Callbacks.cpp \
