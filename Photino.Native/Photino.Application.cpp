@@ -507,7 +507,10 @@ void PhotinoApplication::UnregisterWindow(Photino* photino) noexcept
 
     InvokeWindowCollectionChanged(NotifyCollectionChangedAction::Remove, nullptr, 0, &oldItem, 1);
 
-    if (IsShuttingDown() && windows_.empty())
+    // CompleteShutdown belongs to a running loop: after Run() returned the application is
+    // stopped, and a window created and closed afterwards must simply leave the list.
+    // isShuttingDown_ stays true until the next Run(), so the flag alone is not enough here.
+    if (isInMainLoop_.load(std::memory_order_acquire) && IsShuttingDown() && windows_.empty())
         CompleteShutdown();
 }
 
