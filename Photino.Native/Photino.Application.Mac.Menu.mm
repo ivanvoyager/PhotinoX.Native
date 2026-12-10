@@ -356,44 +356,6 @@ namespace
         }
     }
 
-    struct RoleShortcut final
-    {
-        const char* Key = nullptr;
-        PhotinoMenuShortcutModifiers Modifiers = PhotinoMenuShortcutModifiers::None;
-    };
-
-    // Defaults from the plan. ToggleFullScreen has none on macOS: the system already adds
-    // "Enter Full Screen" with ⌃⌘F to the Window menu, and a duplicate key equivalent
-    // would make the choice depend on the order of the menus.
-    RoleShortcut DefaultRoleShortcut(PhotinoMenuItemRole role)
-    {
-        switch (role)
-        {
-            case PhotinoMenuItemRole::Quit:
-                return {"q", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::Undo:
-                return {"z", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::Redo:
-                return {"z", PhotinoMenuShortcutModifiers::Primary | PhotinoMenuShortcutModifiers::Shift};
-            case PhotinoMenuItemRole::Cut:
-                return {"x", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::Copy:
-                return {"c", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::Paste:
-                return {"v", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::SelectAll:
-                return {"a", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::CloseWindow:
-                return {"w", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::Reload:
-                return {"r", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::ToggleDevTools:
-                return {"i", PhotinoMenuShortcutModifiers::Primary | PhotinoMenuShortcutModifiers::Alt};
-            default:
-                return {};
-        }
-    }
-
     // ---- default application menu ------------------------------------------------
 
     struct DefaultAppMenuItems final
@@ -458,7 +420,7 @@ namespace
 
         if (!item.ShortcutKey || *item.ShortcutKey == '\0')
         {
-            const RoleShortcut roleShortcut = DefaultRoleShortcut(item.Role);
+            const PhotinoMenuRoleShortcut roleShortcut = DefaultRoleShortcut(item.Role);
             if (roleShortcut.Key)
             {
                 keyEquivalent = ShortcutKeyEquivalent(roleShortcut.Key);

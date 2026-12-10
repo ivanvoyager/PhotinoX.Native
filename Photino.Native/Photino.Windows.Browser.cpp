@@ -749,7 +749,7 @@ HRESULT Photino::HandleScriptAddedOnDocumentCreated(HRESULT result, LPCWSTR id)
 {
     if (FAILED(result)) return result;
 
-    platform_->scriptId = id ? id : L"";
+    platform_->injectedScriptId = id ? id : L"";
 
     return CompleteWebViewInitialization();
 }
@@ -1448,7 +1448,7 @@ void Photino::CloseWebView()
 
     platform_->webViewInitialized = false;
     platform_->initialNavigationIssued = false;
-    platform_->scriptId.clear();
+    platform_->injectedScriptId.clear();
 }
 
 bool Photino::RegisterCustomSchemeName(const PlatformString& scheme)

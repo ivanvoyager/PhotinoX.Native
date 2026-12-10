@@ -119,7 +119,6 @@ namespace PhotinoX::Native
         static bool TryGetWebView2RuntimeVersion(PlatformString& version);
         static bool InstallWebView2();
         void NotifyWebView2WindowMove() const;
-        void ReloadWebView() const;
 
         bool SaveFullScreenRestoreState();
         bool RestoreFullScreenRestoreState();
@@ -206,6 +205,10 @@ namespace PhotinoX::Native
         HWND GetHwnd() const noexcept;
         WindowsState& Platform() noexcept { return *platform_; }
         const WindowsState& Platform() const noexcept { return *platform_; }
+
+        // Reloads the web view content. Used by the Reload menu role; the managed API will
+        // call it later through the same method.
+        void ReloadWebView() const;
 #elif defined(__linux__)
         void* GetGtkWidget() const noexcept;
         LinuxState& Platform() noexcept { return *platform_; }

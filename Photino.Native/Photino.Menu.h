@@ -92,6 +92,47 @@ namespace PhotinoX::Native
             || role == PhotinoMenuItemRole::HelpMenu;
     }
 
+    // Default shortcut of a role, shared so that the same role means the same key on every
+    // platform. Primary is Command on macOS and Control on Windows/Linux, which is exactly
+    // what the per-platform conventions ask for.
+    struct PhotinoMenuRoleShortcut final
+    {
+        const char* Key = nullptr;
+        PhotinoMenuShortcutModifiers Modifiers = PhotinoMenuShortcutModifiers::None;
+    };
+
+    // ToggleFullScreen has no default: macOS adds "Enter Full Screen" with ⌃⌘F to the Window
+    // menu itself, and a duplicate key equivalent would make the choice depend on the order of
+    // the menus.
+    constexpr PhotinoMenuRoleShortcut DefaultRoleShortcut(PhotinoMenuItemRole role) noexcept
+    {
+        switch (role)
+        {
+            case PhotinoMenuItemRole::Quit:
+                return {"q", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::Undo:
+                return {"z", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::Redo:
+                return {"z", PhotinoMenuShortcutModifiers::Primary | PhotinoMenuShortcutModifiers::Shift};
+            case PhotinoMenuItemRole::Cut:
+                return {"x", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::Copy:
+                return {"c", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::Paste:
+                return {"v", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::SelectAll:
+                return {"a", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::CloseWindow:
+                return {"w", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::Reload:
+                return {"r", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::ToggleDevTools:
+                return {"i", PhotinoMenuShortcutModifiers::Primary | PhotinoMenuShortcutModifiers::Alt};
+            default:
+                return {};
+        }
+    }
+
     // Roles the framework executes itself: neither AppKit nor Win32 has a command for them, so
     // the backend calls back into Photino (reload, zoom, WebView2 dev tools). Platform roles
     // (About, Quit, Cut and so on) are handled by the system and are not part of this set.

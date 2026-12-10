@@ -3,6 +3,7 @@
 #include "Photino.Application.Windows.State.h"
 #include "Photino.Application.Windows.ToastHandler.h"
 #include "Photino.Strings.h"
+#include "Photino.Windows.Menu.h"
 #include "Photino.Windows.WebView2Environment.h"
 
 #include "Dependencies/wintoastlib.h"
@@ -169,6 +170,11 @@ int PhotinoApplication::RunCore() noexcept
             exitCode = static_cast<int>(message.wParam);
             break;
         }
+
+        // Accelerators are checked before the message is dispatched: a translated one has
+        // already sent its WM_COMMAND and must not be dispatched twice.
+        if (TranslateMenuAccelerator(message))
+            continue;
 
         TranslateMessage(&message);
         DispatchMessageW(&message);

@@ -3,6 +3,7 @@
 #ifdef _WIN32
 
 #include "Photino.Geometry.h"
+#include "Photino.Menu.Model.h"
 #include "Photino.Windows.WebView2Environment.h"
 
 #include <WebView2.h>
@@ -10,6 +11,7 @@
 #include <wil/com.h>
 
 #include <memory>
+#include <unordered_map>
 
 namespace PhotinoX::Native
 {
@@ -20,8 +22,28 @@ namespace PhotinoX::Native
 
     struct WindowsState
     {
+        // --- window ---
         HWND hWnd = nullptr;
 
+        HICON ownedSmallIcon = nullptr;
+        HICON ownedBigIcon = nullptr;
+
+        // --- geometry ---
+        WindowSizeLimits sizeLimits;
+        int initialShowCommand = SW_SHOWDEFAULT;
+
+        // --- window state ---
+        PhotinoWindowState initialWindowState = PhotinoWindowState::Normal;
+        bool initialWindowStateApplied = false;
+
+        bool isAlreadyShown = false;
+        bool suppressWindowCallbacks = true;
+
+        LONG_PTR fullScreenStyle = 0;
+        WINDOWPLACEMENT fullScreenPlacement{sizeof(WINDOWPLACEMENT)};
+        bool hasFullScreenRestoreState = false;
+
+        // --- WebView2 ---
         std::shared_ptr<WebView2AttachToken> webView2AttachToken = std::make_shared<WebView2AttachToken>();
 
         wil::com_ptr<ICoreWebView2Environment> webViewEnvironment;
@@ -31,28 +53,28 @@ namespace PhotinoX::Native
         WebView2EnvironmentSharingKey webView2EnvironmentSharingKey;
         WebView2EnvironmentKey webView2EnvironmentKey;
 
-        PlatformString scriptId;
+        // Id of the bridge script injected into every document (AddScriptToExecuteOnDocumentCreated).
+        PlatformString injectedScriptId;
 
-        HICON ownedSmallIcon = nullptr;
-        HICON ownedBigIcon = nullptr;
-
-        WindowSizeLimits sizeLimits;
-        int initialShowCommand = SW_SHOWDEFAULT;
-
-        PhotinoWindowState initialWindowState = PhotinoWindowState::Normal;
-        bool initialWindowStateApplied = false;
-
-        bool isAlreadyShown = false;
-        bool suppressWindowCallbacks = true;
         bool webViewInitialized = false;
-        // Set once the first navigation has been issued. Until then there is no
-        // document to reload, so the Set*Enabled methods must not reload: doing so
-        // would discard a still-pending navigation.
+        // Set once the first navigation has been issued. Until then there is no document to
+        // reload, so the Set*Enabled methods must not reload: doing so would discard a
+        // still-pending navigation.
         bool initialNavigationIssued = false;
 
-        LONG_PTR fullScreenStyle = 0;
-        WINDOWPLACEMENT fullScreenPlacement{sizeof(WINDOWPLACEMENT)};
-        bool hasFullScreenRestoreState = false;
+        // --- menu ---
+        // Menu installed through PhotinoWindow_SetMenu. Empty means the window shows the
+        // application menu instead.
+        MenuModel menuModel;
+
+        // Live Win32 menu of this window and its accelerators. The HMENU is per window on
+        // purpose: a shared handle would be destroyed by the first window that closes.
+        HMENU hMenu = nullptr;
+        HACCEL hAccelerators = nullptr;
+
+        // Role of every commandId in the menu currently installed, so WM_COMMAND can tell a
+        // framework role from a plain command without walking the model.
+        std::unordered_map<int32_t, PhotinoMenuItemRole> menuRoles;
     };
 }
 
