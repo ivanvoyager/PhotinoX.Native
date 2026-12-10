@@ -122,4 +122,22 @@ namespace PhotinoX::Native
 
         return result;
     }
+
+    bool EqualsAsciiIgnoreCase(const std::string& value, const char* literal) noexcept
+    {
+        if (!literal)
+            return value.empty();
+
+        const size_t length = std::strlen(literal);
+        if (value.size() != length)
+            return false;
+
+        for (size_t index = 0; index < length; ++index)
+        {
+            if (LowerAscii(value[index]) != LowerAscii(literal[index]))
+                return false;
+        }
+
+        return true;
+    }
 }

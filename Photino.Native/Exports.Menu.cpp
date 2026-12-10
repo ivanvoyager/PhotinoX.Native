@@ -3,17 +3,18 @@
 
 #if defined(__APPLE__)
 #include "Photino.Application.Mac.Menu.h"
+#elif defined(_WIN32)
+#include "Photino.Windows.Menu.h"
 #endif
 
 using namespace PhotinoX::Native;
 
 namespace
 {
-#if !defined(__APPLE__)
-    // macOS stores the subscription in the menu module, which is the consumer. On Windows
-    // and Linux the menu does not exist yet (stages 3 and 6), so the pointer is kept here
-    // and nothing calls it: the export has to exist on every platform, otherwise the
-    // managed side fails while loading the library with EntryPointNotFoundException.
+#if !defined(__APPLE__) && !defined(_WIN32)
+    // Linux has no menu backend yet (stage 6): the pointer is kept here and nothing calls it.
+    // The export has to exist on every platform, otherwise the managed side fails while
+    // loading the library with EntryPointNotFoundException.
     [[maybe_unused]] PhotinoMenuItemInvokedCallback MenuItemInvokedCallbackStorage = nullptr;
     [[maybe_unused]] void* MenuItemInvokedCallbackStateStorage = nullptr;
 #endif
@@ -23,7 +24,7 @@ extern "C"
 {
     PHOTINO_EXPORT bool PhotinoApplication_SetMainMenu(const PhotinoMenuItemInitParams* items, int32_t count)
     {
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(_WIN32)
         return SetApplicationMenu(items, count);
 #else
         (void)items;
@@ -35,7 +36,7 @@ extern "C"
 
     PHOTINO_EXPORT bool PhotinoWindow_SetMenu(Photino* window, const PhotinoMenuItemInitParams* items, int32_t count)
     {
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(_WIN32)
         return SetWindowMenu(window, items, count);
 #else
         (void)window;
@@ -48,7 +49,7 @@ extern "C"
 
     PHOTINO_EXPORT void PhotinoApplication_SetMenuItemInvokedCallback(PhotinoMenuItemInvokedCallback callback, void* state)
     {
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(_WIN32)
         SetMenuItemInvokedCallback(callback, state);
 #else
         MenuItemInvokedCallbackStorage = callback;

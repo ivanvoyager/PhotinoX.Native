@@ -32,7 +32,11 @@ namespace
     // arrive when the window that started it is already destroyed. The handler only keeps a
     // weak token: Photino resets the owning pointer when it dies, and the expired token tells
     // the handler to drop the result instead of writing into freed memory.
-    using WebView2AttachWeakToken = std::weak_ptr<const void>;
+    //
+    // This works only because completions are delivered on the thread that created the window —
+    // the same thread that destroys it. The token carries that thread id so the assumption is
+    // checked instead of being implied.
+    using WebView2AttachWeakToken = std::weak_ptr<const WebView2AttachToken>;
 
     template <typename THandler, typename TResult>
     class WebView2CompletionHandler final
@@ -47,8 +51,13 @@ namespace
 
         STDMETHOD(Invoke)(HRESULT result, TResult* value) override
         {
-            if (token_.expired() || !callback_)
+            // Locking keeps the token alive for the duration of the call: a token that is still
+            // there means the window was alive when the check ran.
+            const std::shared_ptr<const WebView2AttachToken> token = token_.lock();
+            if (!token || !callback_)
                 return result;
+
+            assert(token->ThreadId == GetCurrentThreadId());
 
             return callback_(result, value);
         }
@@ -749,7 +758,7 @@ HRESULT Photino::HandleScriptAddedOnDocumentCreated(HRESULT result, LPCWSTR id)
 {
     if (FAILED(result)) return result;
 
-    platform_->scriptId = id ? id : L"";
+    platform_->injectedScriptId = id ? id : L"";
 
     return CompleteWebViewInitialization();
 }
@@ -1448,7 +1457,7 @@ void Photino::CloseWebView()
 
     platform_->webViewInitialized = false;
     platform_->initialNavigationIssued = false;
-    platform_->scriptId.clear();
+    platform_->injectedScriptId.clear();
 }
 
 bool Photino::RegisterCustomSchemeName(const PlatformString& scheme)

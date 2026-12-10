@@ -115,6 +115,7 @@ build-photino-mac-universal: generate-version-header | $(DEST_PATH_X64)
 		$(SRC)/Photino.Mac.Browser.mm \
 		$(SRC)/Photino.Mac.Window.mm \
 		$(SRC)/Photino.Application.Mac.Menu.mm \
+		$(SRC)/Photino.Menu.cpp \
 		$(SRC)/Photino.Mac.mm \
 		$(SRC)/Exports.cpp \
 		$(SRC)/Exports.Application.cpp \
@@ -139,6 +140,7 @@ build-photino-linux-x64: generate-version-header | $(DEST_PATH_X64)
 		$(SRC)/Photino.Callbacks.cpp \
 		$(SRC)/Photino.CustomSchemes.cpp \
 		$(SRC)/Photino.Initialization.cpp \
+		$(SRC)/Photino.Menu.cpp \
 		$(SRC)/Photino.WindowState.cpp \
 		$(SRC)/Photino.Application.cpp \
 		$(SRC)/Photino.Application.Callbacks.cpp \
@@ -167,6 +169,7 @@ build-photino-linux-arm64: generate-version-header | $(DEST_PATH_ARM64)
 		$(SRC)/Photino.Callbacks.cpp \
 		$(SRC)/Photino.CustomSchemes.cpp \
 		$(SRC)/Photino.Initialization.cpp \
+		$(SRC)/Photino.Menu.cpp \
 		$(SRC)/Photino.WindowState.cpp \
 		$(SRC)/Photino.Application.cpp \
 		$(SRC)/Photino.Application.Callbacks.cpp \

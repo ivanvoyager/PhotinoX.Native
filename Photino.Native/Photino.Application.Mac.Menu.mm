@@ -5,6 +5,7 @@
 #include "Photino.Application.Mac.h"
 #include "Photino.Application.Mac.Menu.h"
 #include "Photino.Mac.State.h"
+#include "Photino.Menu.Validation.h"
 #include "Photino.Mac.WindowDelegate.h"
 #include "Photino.Strings.h"
 #include "Photino.h"
@@ -265,96 +266,6 @@ namespace
 
     // ---- shortcuts ---------------------------------------------------------------
 
-    char LowerAscii(char value)
-    {
-        if (value >= 'A' && value <= 'Z')
-            return static_cast<char>(value - 'A' + 'a');
-
-        return value;
-    }
-
-    bool EqualsAsciiIgnoreCase(const std::string& value, const char* literal)
-    {
-        const size_t length = std::strlen(literal);
-        if (value.size() != length)
-            return false;
-
-        for (size_t index = 0; index < length; ++index)
-        {
-            if (LowerAscii(value[index]) != LowerAscii(literal[index]))
-                return false;
-        }
-
-        return true;
-    }
-
-    // One printable character that needs no Shift on the US layout.
-    bool IsAllowedShortcutCharacter(char value)
-    {
-        if (value >= 'a' && value <= 'z')
-            return true;
-        if (value >= '0' && value <= '9')
-            return true;
-
-        switch (value)
-        {
-            case '`': case '-': case '=': case '[': case ']': case '\\':
-            case ';': case '\'': case ',': case '.': case '/':
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    // Closed list shared with the other backends, compared without regard to case.
-    bool IsNamedShortcut(const std::string& value)
-    {
-        static const char* const names[] = {
-            "enter", "tab", "escape", "space", "backspace", "delete", "insert",
-            "left", "right", "up", "down", "home", "end", "pageup", "pagedown",
-            "plus", "minus",
-        };
-
-        for (const char* name : names)
-        {
-            if (EqualsAsciiIgnoreCase(value, name))
-                return true;
-        }
-
-        if (value.size() >= 2 && LowerAscii(value[0]) == 'f')
-        {
-            if (value[1] == '0')
-                return false;
-
-            int number = 0;
-            for (size_t index = 1; index < value.size(); ++index)
-            {
-                if (value[index] < '0' || value[index] > '9')
-                    return false;
-
-                number = (number * 10) + (value[index] - '0');
-                if (number > 24)
-                    return false;
-            }
-
-            return number >= 1;
-        }
-
-        return false;
-    }
-
-    bool IsValidShortcut(Utf8String key)
-    {
-        if (!key || *key == '\0')
-            return true;
-
-        const std::string value(key);
-        if (value.size() == 1)
-            return IsAllowedShortcutCharacter(LowerAscii(value[0]));
-
-        return IsNamedShortcut(value);
-    }
-
     NSString* CharacterString(unichar value)
     {
         return [NSString stringWithCharacters:&value length:1];
@@ -421,22 +332,6 @@ namespace
 
     // ---- roles -------------------------------------------------------------------
 
-    bool IsFrameworkRole(PhotinoMenuItemRole role)
-    {
-        switch (role)
-        {
-            case PhotinoMenuItemRole::Reload:
-            case PhotinoMenuItemRole::ToggleDevTools:
-            case PhotinoMenuItemRole::ZoomIn:
-            case PhotinoMenuItemRole::ZoomOut:
-            case PhotinoMenuItemRole::ResetZoom:
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    // nil for framework roles and for None: those are handled by the dispatcher.
     SEL AppKitRoleSelector(PhotinoMenuItemRole role)
     {
         switch (role)
@@ -458,44 +353,6 @@ namespace
             case PhotinoMenuItemRole::CloseWindow: return @selector(performClose:);
             case PhotinoMenuItemRole::ToggleFullScreen: return @selector(toggleFullScreen:);
             default: return nil;
-        }
-    }
-
-    struct RoleShortcut final
-    {
-        const char* Key = nullptr;
-        PhotinoMenuShortcutModifiers Modifiers = PhotinoMenuShortcutModifiers::None;
-    };
-
-    // Defaults from the plan. ToggleFullScreen has none on macOS: the system already adds
-    // "Enter Full Screen" with ⌃⌘F to the Window menu, and a duplicate key equivalent
-    // would make the choice depend on the order of the menus.
-    RoleShortcut DefaultRoleShortcut(PhotinoMenuItemRole role)
-    {
-        switch (role)
-        {
-            case PhotinoMenuItemRole::Quit:
-                return {"q", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::Undo:
-                return {"z", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::Redo:
-                return {"z", PhotinoMenuShortcutModifiers::Primary | PhotinoMenuShortcutModifiers::Shift};
-            case PhotinoMenuItemRole::Cut:
-                return {"x", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::Copy:
-                return {"c", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::Paste:
-                return {"v", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::SelectAll:
-                return {"a", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::CloseWindow:
-                return {"w", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::Reload:
-                return {"r", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::ToggleDevTools:
-                return {"i", PhotinoMenuShortcutModifiers::Primary | PhotinoMenuShortcutModifiers::Alt};
-            default:
-                return {};
         }
     }
 
@@ -538,130 +395,6 @@ namespace
         return appMenu;
     }
 
-    // ---- validation ---------------------------------------------------------------
-
-    // Full check before anything is built: a rejected tree must leave the menu on screen
-    // untouched, so this function has no side effects at all.
-    bool ValidateMenuTree(const PhotinoMenuItemInitParams* items, int32_t count)
-    {
-        if (count < 0)
-            return false;
-        if (count > 0 && !items)
-            return false;
-
-        std::unordered_map<int32_t, int32_t> commandIds;
-        std::unordered_map<std::string, int32_t> ids;
-        int32_t appMenuCount = 0;
-        int32_t windowMenuCount = 0;
-        int32_t helpMenuCount = 0;
-
-        for (int32_t index = 0; index < count; ++index)
-        {
-            const PhotinoMenuItemInitParams& item = items[index];
-
-            if (item.Size != static_cast<int32_t>(sizeof(PhotinoMenuItemInitParams)))
-                return false;
-            if (item.AbiVersion != PhotinoMenuItemInitParams::NativeAbiVersion)
-                return false;
-
-            if (item.ParentIndex < -1 || item.ParentIndex >= index)
-                return false;
-            if (item.ParentIndex >= 0 && items[item.ParentIndex].Type != PhotinoMenuItemType::Submenu)
-                return false;
-
-            switch (item.Type)
-            {
-                case PhotinoMenuItemType::Separator:
-                {
-                    if (item.Role != PhotinoMenuItemRole::None)
-                        return false;
-                    if (item.CommandId != 0)
-                        return false;
-                    if (item.Id && *item.Id)
-                        return false;
-                    if (item.Text && *item.Text)
-                        return false;
-                    if (item.ShortcutKey && *item.ShortcutKey)
-                        return false;
-
-                    break;
-                }
-
-                case PhotinoMenuItemType::Submenu:
-                {
-                    // Submenus carry a command of their own: runtime updates address every
-                    // node by commandId, including "disable the File menu". The id identifies
-                    // the node as well, and the text becomes the menu bar title, so it is
-                    // required even for the container macOS retitles.
-                    if (item.CommandId < 1 || item.CommandId > 65535)
-                        return false;
-                    if (!commandIds.emplace(item.CommandId, index).second)
-                        return false;
-                    if (!item.Text || *item.Text == '\0')
-                        return false;
-                    if (!item.Id || *item.Id == '\0')
-                        return false;
-                    if (!ids.emplace(item.Id, index).second)
-                        return false;
-                    if (item.ShortcutKey && *item.ShortcutKey)
-                        return false;
-
-                    if (!IsContainerRole(item.Role))
-                    {
-                        if (item.Role != PhotinoMenuItemRole::None)
-                            return false;
-
-                        break;
-                    }
-
-                    if (item.ParentIndex != -1)
-                        return false;
-
-                    switch (item.Role)
-                    {
-                        case PhotinoMenuItemRole::AppMenu: ++appMenuCount; break;
-                        case PhotinoMenuItemRole::WindowMenu: ++windowMenuCount; break;
-                        case PhotinoMenuItemRole::HelpMenu: ++helpMenuCount; break;
-                        default: return false;
-                    }
-
-                    if (appMenuCount > 1 || windowMenuCount > 1 || helpMenuCount > 1)
-                        return false;
-
-                    break;
-                }
-
-                case PhotinoMenuItemType::Command:
-                {
-                    if (IsContainerRole(item.Role))
-                        return false;
-                    if (item.CommandId < 1 || item.CommandId > 65535)
-                        return false;
-                    if (!commandIds.emplace(item.CommandId, index).second)
-                        return false;
-                    if (!item.Id || *item.Id == '\0')
-                        return false;
-                    if (!ids.emplace(item.Id, index).second)
-                        return false;
-                    if (!IsValidShortcut(item.ShortcutKey))
-                        return false;
-
-                    // The title always comes from the model; an empty one would be an
-                    // invisible item.
-                    if (!item.Text || *item.Text == '\0')
-                        return false;
-
-                    break;
-                }
-
-                default:
-                    return false;
-            }
-        }
-
-        return true;
-    }
-
     // ---- building from the model ---------------------------------------------------
 
     NSMenuItem* CreateModelItem(const PhotinoMenuItemInitParams& item)
@@ -687,7 +420,7 @@ namespace
 
         if (!item.ShortcutKey || *item.ShortcutKey == '\0')
         {
-            const RoleShortcut roleShortcut = DefaultRoleShortcut(item.Role);
+            const PhotinoMenuRoleShortcut roleShortcut = DefaultRoleShortcut(item.Role);
             if (roleShortcut.Key)
             {
                 keyEquivalent = ShortcutKeyEquivalent(roleShortcut.Key);
@@ -1006,12 +739,6 @@ void PhotinoX::Native::SetMenuItemInvokedCallback(PhotinoMenuItemInvokedCallback
 
 namespace
 {
-    void ClearMenuModel(MenuModel& model)
-    {
-        model.Items.clear();
-        model.Strings.clear();
-    }
-
     // The default menu items are retitled by UpdateApplicationMenuTitles, so they are kept
     // only while the default menu is the one on screen. Dropping the pointers together with
     // the "applied" flag is what keeps that state consistent.
@@ -1021,54 +748,6 @@ namespace
         MenuState().aboutItem = nil;
         MenuState().hideItem = nil;
         MenuState().quitItem = nil;
-    }
-
-    // Copies the tree and every string it points at. Room for all strings is reserved up
-    // front, so the pointers stored in Items stay valid and the caller memory is free after
-    // the call.
-    void FillMenuModel(MenuModel& model, const PhotinoMenuItemInitParams* items, int32_t count)
-    {
-        ClearMenuModel(model);
-
-        if (!items || count <= 0)
-            return;
-
-        const size_t itemCount = static_cast<size_t>(count);
-
-        // Pass 1: every string. The vector is sized before the items point into it, so no
-        // reallocation can invalidate those pointers afterwards.
-        for (int32_t index = 0; index < count; ++index)
-        {
-            const PhotinoMenuItemInitParams& item = items[index];
-
-            if (item.Id && *item.Id)
-                model.Strings.emplace_back(item.Id);
-            if (item.Text && *item.Text)
-                model.Strings.emplace_back(item.Text);
-            if (item.ShortcutKey && *item.ShortcutKey)
-                model.Strings.emplace_back(item.ShortcutKey);
-        }
-
-        // Pass 2: the items, pointing at the strings stored above in the same order. If a
-        // string field is added to the ABI, both loops have to learn about it — nothing else.
-        model.Items.reserve(itemCount);
-        size_t stringIndex = 0;
-
-        for (int32_t index = 0; index < count; ++index)
-        {
-            PhotinoMenuItemInitParams item = items[index];
-
-            if (item.Id && *item.Id)
-                item.Id = model.Strings[stringIndex++].c_str();
-            if (item.Text && *item.Text)
-                item.Text = model.Strings[stringIndex++].c_str();
-            if (item.ShortcutKey && *item.ShortcutKey)
-                item.ShortcutKey = model.Strings[stringIndex++].c_str();
-
-            model.Items.push_back(item);
-        }
-
-        assert(stringIndex == model.Strings.size());
     }
 
     Photino* PhotinoForWindow(NSWindow* window)

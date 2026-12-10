@@ -3,6 +3,7 @@
 #include "Photino.Enums.h"
 #include "Photino.Strings.h"
 #include "Photino.Windows.DarkMode.h"
+#include "Photino.Windows.Menu.h"
 #include "Photino.Windows.State.h"
 #include "Photino.Application.h"
 
@@ -196,6 +197,10 @@ Photino::Photino(PhotinoInitParams* initParams) : platform_(std::make_unique<Win
 
     suppressWindowStateCallbacks_ = true;
 
+    // The menu belongs to the window from the start: it changes the client area, so installing
+    // it before the first Show avoids a visible jump of the WebView2 child.
+    ApplyMenuForWindow(this);
+
     if (initParams->Window.ShowOnInitialize)
     {
         Show();
@@ -341,6 +346,26 @@ LRESULT CALLBACK WindowProc(const HWND hwnd, const UINT uMsg, const WPARAM wPara
         return 0;
     }
 
+    case WM_COMMAND:
+    {
+        // A menu item reports 0 in the high word and an accelerator reports 1; anything else is
+        // a control notification and not ours.
+        if (HIWORD(wParam) > 1)
+            break;
+
+        auto photino = GetPhotino(hwnd);
+        if (photino && HandleMenuCommand(photino, static_cast<int32_t>(LOWORD(wParam))))
+            return 0;
+
+        break;
+    }
+
+    case WM_INITMENUPOPUP:
+        // Placeholder for stage 5: menu state is pushed by the framework, so there is nothing
+        // to compute while the popup opens.
+        return 0;
+
+    // Teardown order below: WM_CLOSE -> WM_DESTROY -> WM_NCDESTROY
     case WM_CLOSE:
     {
         auto photino = GetPhotino(hwnd);
@@ -374,6 +399,10 @@ LRESULT CALLBACK WindowProc(const HWND hwnd, const UINT uMsg, const WPARAM wPara
     case WM_NCDESTROY:
     {
         auto photino = GetPhotino(hwnd);
+
+        // The HMENU and the accelerator table belong to this window: release them before the
+        // Photino object goes away.
+        DestroyWindowMenu(photino);
 
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
 

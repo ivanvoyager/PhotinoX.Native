@@ -126,6 +126,11 @@ bool PhotinoApplication::IsRunning() const noexcept
     return isRunning_.load(std::memory_order_acquire);
 }
 
+bool PhotinoApplication::IsInMainLoop() const noexcept
+{
+    return isInMainLoop_.load(std::memory_order_acquire);
+}
+
 bool PhotinoApplication::IsShuttingDown() const noexcept
 {
     return isShuttingDown_.load(std::memory_order_acquire);
@@ -281,7 +286,7 @@ void PhotinoApplication::CompleteShutdown() noexcept
     assert(IsShuttingDown());
     assert(windows_.empty());
 
-    if (!isInMainLoop_.load(std::memory_order_acquire))
+    if (!IsInMainLoop())
         return;
 
     bool expected = false;
@@ -348,7 +353,7 @@ bool PhotinoApplication::BeginInvoke(InvokeStateCallback callback, ReleaseStateC
         return false;
     }
 
-    if (isInMainLoop_.load(std::memory_order_acquire))
+    if (IsInMainLoop())
         RequestPendingInvokesCore();
 
     return true;
@@ -510,7 +515,7 @@ void PhotinoApplication::UnregisterWindow(Photino* photino) noexcept
     // CompleteShutdown belongs to a running loop: after Run() returned the application is
     // stopped, and a window created and closed afterwards must simply leave the list.
     // isShuttingDown_ stays true until the next Run(), so the flag alone is not enough here.
-    if (isInMainLoop_.load(std::memory_order_acquire) && IsShuttingDown() && windows_.empty())
+    if (IsInMainLoop() && IsShuttingDown() && windows_.empty())
         CompleteShutdown();
 }
 
