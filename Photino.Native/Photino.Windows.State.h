@@ -18,7 +18,16 @@ namespace PhotinoX::Native
     // Asynchronous WebView2 calls report back after the call returns and can outlive the
     // window. The completing handler keeps a weak reference to this token: an expired token
     // means the window is gone and the result must be dropped instead of written into it.
-    struct WebView2AttachToken final {};
+    //
+    // It also carries the thread the window was created on, because the whole scheme only works
+    // while completions are delivered there: that is the thread which destroys the window and
+    // resets the token, so no completion can run in the middle of ~Photino.
+    struct WebView2AttachToken final
+    {
+        const DWORD ThreadId;
+
+        explicit WebView2AttachToken(DWORD threadId) noexcept : ThreadId(threadId) {}
+    };
 
     struct WindowsState
     {
@@ -44,7 +53,8 @@ namespace PhotinoX::Native
         bool hasFullScreenRestoreState = false;
 
         // --- WebView2 ---
-        std::shared_ptr<WebView2AttachToken> webView2AttachToken = std::make_shared<WebView2AttachToken>();
+        std::shared_ptr<WebView2AttachToken> webView2AttachToken =
+            std::make_shared<WebView2AttachToken>(GetCurrentThreadId());
 
         wil::com_ptr<ICoreWebView2Environment> webViewEnvironment;
         wil::com_ptr<ICoreWebView2Controller> webViewController;
