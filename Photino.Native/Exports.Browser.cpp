@@ -318,12 +318,28 @@ extern "C"
 #endif
     }
 
-PHOTINO_EXPORT bool Photino_EnsureWebView2RuntimeAvailable()
+    PHOTINO_EXPORT bool Photino_EnsureWebView2RuntimeAvailable()
     {
 #ifdef _WIN32
         return Photino::EnsureWebView2RuntimeAvailable();
 #else
         return false;
+#endif
+    }
+
+    // 0 while the WebView2 attach sequence is fine, otherwise the first HRESULT that went wrong.
+    // The attach is asynchronous, so this is also the only way to learn about a failure that
+    // happens after the window is already shown.
+    PHOTINO_EXPORT int Photino_GetWebViewAttachErrorCode(const Photino* instance)
+    {
+        assert(instance);
+        if (!instance) return 0;
+
+#ifdef _WIN32
+        return instance->GetWebViewAttachErrorCode();
+#else
+        // Only the Windows backend attaches a WebView2 controller.
+        return 0;
 #endif
     }
 }

@@ -11,30 +11,33 @@ namespace PhotinoX::Native
 {
     struct PhotinoInitCallbacks
     {
-        CreatedCallback CreatedHandler;                       // #1
-        ClosingCallback ClosingHandler;                       // #2
-        ClosedCallback ClosedHandler;                         // #3
-        FocusInCallback FocusInHandler;                       // #4
-        FocusOutCallback FocusOutHandler;                     // #5
-        ResizedCallback ResizedHandler;                       // #6
-        MovedCallback MovedHandler;                           // #7
-        MaximizedCallback MaximizedHandler;                   // #8
-        RestoredCallback RestoredHandler;                     // #9
-        MinimizedCallback MinimizedHandler;                   // #10
-        FullScreenChangedCallback FullScreenChangedHandler;   // #11
-        StateChangedCallback StateChangedHandler;             // #12
-        WebMessageReceivedCallback WebMessageReceivedHandler; // #13
-        CustomSchemeCallback CustomSchemeHandler;             // #14
-        NavigationStartingCallback NavigationStartingHandler; // #15
-        NewWindowRequestedCallback NewWindowRequestedHandler; // #16
-        ContentLoadingCallback ContentLoadingHandler;         // #17
-        ContentLoadedCallback ContentLoadedHandler;           // #18
+        CreatedCallback CreatedHandler;                         // #1
+        ClosingCallback ClosingHandler;                         // #2
+        ClosedCallback ClosedHandler;                           // #3
+        FocusInCallback FocusInHandler;                         // #4
+        FocusOutCallback FocusOutHandler;                       // #5
+        ResizedCallback ResizedHandler;                         // #6
+        MovedCallback MovedHandler;                             // #7
+        MaximizedCallback MaximizedHandler;                     // #8
+        RestoredCallback RestoredHandler;                       // #9
+        MinimizedCallback MinimizedHandler;                     // #10
+        FullScreenChangedCallback FullScreenChangedHandler;     // #11
+        StateChangedCallback StateChangedHandler;               // #12
+        WebMessageReceivedCallback WebMessageReceivedHandler;   // #13
+        CustomSchemeCallback CustomSchemeHandler;               // #14
+        NavigationStartingCallback NavigationStartingHandler;   // #15
+        NewWindowRequestedCallback NewWindowRequestedHandler;   // #16
+        ContentLoadingCallback ContentLoadingHandler;           // #17
+        ContentLoadedCallback ContentLoadedHandler;             // #18
+        // Added in ABI 10.
+        WebViewAttachFailedCallback WebViewAttachFailedHandler; // #19
 
-        void* CallbackState;                                  // #19
+        // Passed to every handler above as its last argument.
+        void* CallbackState;                                    // #20
     };
     static_assert(std::is_standard_layout_v<PhotinoInitCallbacks>,
                   "PhotinoInitCallbacks must remain standard-layout for managed/native interop.");
-    static_assert(sizeof(PhotinoInitCallbacks) == 152,
+    static_assert(sizeof(PhotinoInitCallbacks) == 160,
                   "PhotinoInitCallbacks size changed. Update the managed ABI layout and size validation.");
 
     struct PhotinoInitWindowParams
@@ -130,7 +133,7 @@ namespace PhotinoX::Native
 
     struct PhotinoInitParams
     {
-        static constexpr int NativeAbiVersion = 9;
+        static constexpr int NativeAbiVersion = 10;
 
         int Size;                                           // #1
         int AbiVersion;                                     // #2
@@ -147,11 +150,11 @@ namespace PhotinoX::Native
         "PhotinoInitParams must remain standard-layout for managed/native interop.");
 
     static_assert(offsetof(PhotinoInitParams, Callbacks) == 16, "PhotinoInitParams.Callbacks offset changed.");
-    static_assert(offsetof(PhotinoInitParams, Window) == 168, "PhotinoInitParams.Window offset changed.");
-    static_assert(offsetof(PhotinoInitParams, LinuxChromeless) == 192,"PhotinoInitParams.LinuxChromeless offset changed.");
-    static_assert(offsetof(PhotinoInitParams, Geometry) == 212, "PhotinoInitParams.Geometry offset changed.");
-    static_assert(offsetof(PhotinoInitParams, Browser) == 256, "PhotinoInitParams.Browser offset changed.");
+    static_assert(offsetof(PhotinoInitParams, Window) == 176, "PhotinoInitParams.Window offset changed.");
+    static_assert(offsetof(PhotinoInitParams, LinuxChromeless) == 200,"PhotinoInitParams.LinuxChromeless offset changed.");
+    static_assert(offsetof(PhotinoInitParams, Geometry) == 220, "PhotinoInitParams.Geometry offset changed.");
+    static_assert(offsetof(PhotinoInitParams, Browser) == 264, "PhotinoInitParams.Browser offset changed.");
 
-    static_assert(sizeof(PhotinoInitParams) == 448,
+    static_assert(sizeof(PhotinoInitParams) == 456,
         "PhotinoInitParams size changed. Update the managed ABI layout and size validation.");
 }

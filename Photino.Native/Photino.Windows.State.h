@@ -72,6 +72,12 @@ namespace PhotinoX::Native
         // still-pending navigation.
         bool initialNavigationIssued = false;
 
+        // First failure of the WebView2 attach sequence, S_OK while everything is fine. The
+        // attach is asynchronous, so a broken environment or controller leaves a window without
+        // content and no other trace; managed code reads it through Photino_GetWebViewAttachErrorCode
+        // instead of getting an empty window with no reason.
+        HRESULT webViewAttachErrorCode = S_OK;
+
         // --- menu ---
         // Menu installed through PhotinoWindow_SetMenu. Empty means the window shows the
         // application menu instead.

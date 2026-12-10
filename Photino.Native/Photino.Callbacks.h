@@ -30,6 +30,10 @@ namespace PhotinoX::Native
     using NewWindowRequestedCallback = bool (*)(Utf8String uri, void* state); // returns true when handled
     using ContentLoadingCallback = void (*)(Utf8String uri, void* state);
     using ContentLoadedCallback = void (*)(Utf8String uri, void* state);
+    // The WebView2 attach sequence failed after the window already existed, so the window will
+    // never have content. error is the first HRESULT that went wrong (never E_ABORT: that one
+    // means the window was closed on purpose). Only the Windows backend reports it.
+    using WebViewAttachFailedCallback = void (*)(int errorCode, void* state);
 
     using GetAllMonitorsCallback = bool (*)(const Monitor*, void* state);
 

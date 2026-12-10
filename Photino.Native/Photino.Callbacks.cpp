@@ -134,3 +134,11 @@ void Photino::InvokeContentLoaded(const PlatformString& uri) const noexcept
     std::string utf8Uri = ToUtf8String(uri);
     contentLoadedCallback_(utf8Uri.c_str(), callbackState_);
 }
+
+void Photino::InvokeWebViewAttachFailed(const int errorCode) const noexcept
+{
+    if (!webViewAttachFailedCallback_)
+        return;
+
+    webViewAttachFailedCallback_(errorCode, callbackState_);
+}

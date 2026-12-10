@@ -62,6 +62,7 @@ namespace PhotinoX::Native
         NewWindowRequestedCallback newWindowRequestedCallback_ = nullptr;
         ContentLoadingCallback contentLoadingCallback_ = nullptr;
         ContentLoadedCallback contentLoadedCallback_ = nullptr;
+        WebViewAttachFailedCallback webViewAttachFailedCallback_ = nullptr;
 
         void* callbackState_ = nullptr;
 
@@ -209,6 +210,16 @@ namespace PhotinoX::Native
         // Reloads the web view content. Used by the Reload menu role; the managed API will
         // call it later through the same method.
         void ReloadWebView() const;
+
+        // False when there is no document to fetch again, which is the case for content loaded
+        // from a string and for a window whose WebView2 never attached: the menu greys the Reload
+        // item out instead of doing nothing.
+        bool CanReloadWebView() const;
+
+        // First failure of the WebView2 attach sequence as an HRESULT, S_OK while everything is
+        // fine. Needed because the attach is asynchronous: the failure happens after the caller
+        // has already received a window.
+        int GetWebViewAttachErrorCode() const noexcept;
 #elif defined(__linux__)
         void* GetGtkWidget() const noexcept;
         LinuxState& Platform() noexcept { return *platform_; }
@@ -360,6 +371,7 @@ namespace PhotinoX::Native
         bool InvokeNewWindowRequested(const PlatformString& uri) const noexcept;
         void InvokeContentLoading(const PlatformString& uri) const noexcept;
         void InvokeContentLoaded(const PlatformString& uri) const noexcept;
+        void InvokeWebViewAttachFailed(int errorCode) const noexcept;
     };
 
 } // namespace PhotinoX::Native

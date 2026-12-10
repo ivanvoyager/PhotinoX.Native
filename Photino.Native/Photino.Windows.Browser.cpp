@@ -94,6 +94,23 @@ namespace
             std::move(token), std::move(callback));
     }
 
+    // The first failure wins: the later steps fail because an earlier one already did.
+    // E_ABORT means the window went away before the call completed, which is a cancellation and
+    // not something to report.
+    //
+    // Recording and reporting happen together: the attach is asynchronous, so this callback is
+    // the only moment at which managed code can learn that the window will stay empty.
+    void RecordWebViewAttachErrorCode(Photino& window, HRESULT result) noexcept
+    {
+        WindowsState& platform = window.Platform();
+
+        if (SUCCEEDED(result) || result == E_ABORT || platform.webViewAttachErrorCode != S_OK)
+            return;
+
+        platform.webViewAttachErrorCode = result;
+        window.InvokeWebViewAttachFailed(static_cast<int>(result));
+    }
+
     // Identifies the browser process an environment belongs to: WebView2 shares a process and
     // its cache only between windows with the same runtime path and the same user data folder.
     WebView2EnvironmentSharingKey BuildWebView2EnvironmentSharingKey(const PlatformString& runtimePath, const PlatformString& userDataFolder)
@@ -756,7 +773,14 @@ HRESULT Photino::CompleteWebViewInitialization()
 
 HRESULT Photino::HandleScriptAddedOnDocumentCreated(HRESULT result, LPCWSTR id)
 {
-    if (FAILED(result)) return result;
+    // A failed injection costs the window its window.external bridge, so it is recorded as an
+    // attach failure as well. Same rule as the completions above: the failure is reported, not
+    // shown — a dialog from a callback would block the UI thread.
+    if (FAILED(result))
+    {
+        RecordWebViewAttachErrorCode(*this, result);
+        return result;
+    }
 
     platform_->injectedScriptId = id ? id : L"";
 
@@ -972,10 +996,13 @@ HRESULT Photino::HandlePermissionRequested(ICoreWebView2* webview, ICoreWebView2
 
 HRESULT Photino::HandleWebViewControllerCreated(HRESULT result, ICoreWebView2Controller* controller)
 {
-    // The failure is only reported to the caller: this runs inside a WebView2 completion
-    // callback, where a modal message box would block the UI thread.
+    // The failure is only reported to the caller and to the attach state: this runs inside a
+    // WebView2 completion callback, where a modal message box would block the UI thread.
     if (FAILED(result))
+    {
+        RecordWebViewAttachErrorCode(*this, result);
         return result;
+    }
 
     if (!controller) return E_POINTER;
 
@@ -1077,9 +1104,12 @@ HRESULT Photino::HandleWebViewControllerCreated(HRESULT result, ICoreWebView2Con
 HRESULT Photino::HandleWebViewEnvironmentCreated(HRESULT result, ICoreWebView2Environment* environment)
 {
     // Same rule as the controller completion: no dialog from a callback, the failure goes back
-    // to the caller.
+    // to the caller and into the attach state.
     if (FAILED(result))
+    {
+        RecordWebViewAttachErrorCode(*this, result);
         return result;
+    }
 
     if (!environment)
         return E_POINTER;
@@ -1121,7 +1151,10 @@ HRESULT Photino::HandleWebViewEnvironmentCreated(HRESULT result, ICoreWebView2En
             .Get());
 
     // A rejected call never reaches the completion handler, so this is the only place the
-    // failure shows up. It is still returned rather than shown, for the same reason.
+    // failure shows up. It is recorded and returned, never shown.
+    if (FAILED(hr))
+        RecordWebViewAttachErrorCode(*this, hr);
+
     return hr;
 }
 
@@ -1423,13 +1456,17 @@ void Photino::NotifyWebView2WindowMove() const
     }
 }
 
+bool Photino::CanReloadWebView() const
+{
+    // Both conditions matter: without a document there is nothing to fetch again, and without a
+    // live controller there is nobody to ask. A window whose WebView2 never attached fails the
+    // second one, so the Reload item is greyed out instead of doing nothing.
+    return platform_->initialNavigationIssued && platform_->webViewWindow != nullptr;
+}
+
 void Photino::ReloadWebView() const
 {
-    if (!platform_->initialNavigationIssued)
-        return;
-
-    assert(platform_->webViewWindow);
-    if (!platform_->webViewWindow)
+    if (!CanReloadWebView())
         return;
 
     HRESULT hr = platform_->webViewWindow->Reload();
@@ -1478,6 +1515,11 @@ bool Photino::EnsureWebViewAttached()
 
     AttachWebView();
     return true;
+}
+
+int Photino::GetWebViewAttachErrorCode() const noexcept
+{
+    return static_cast<int>(platform_->webViewAttachErrorCode);
 }
 
 void Photino::SetWebView2RuntimePath(const PlatformString& pathToWebView2)

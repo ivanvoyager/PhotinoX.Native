@@ -91,6 +91,7 @@ void Photino::InitializeCallbacks(const PhotinoInitParams* initParams)
     newWindowRequestedCallback_ = initParams->Callbacks.NewWindowRequestedHandler;
     contentLoadingCallback_ = initParams->Callbacks.ContentLoadingHandler;
     contentLoadedCallback_ = initParams->Callbacks.ContentLoadedHandler;
+    webViewAttachFailedCallback_ = initParams->Callbacks.WebViewAttachFailedHandler;
 
     callbackState_ = initParams->Callbacks.CallbackState;
 }
@@ -123,6 +124,7 @@ void Photino::Uninitialize()
     newWindowRequestedCallback_ = nullptr;
     contentLoadingCallback_ = nullptr;
     contentLoadedCallback_ = nullptr;
+    webViewAttachFailedCallback_ = nullptr;
 
     callbackState_ = nullptr;
 }
