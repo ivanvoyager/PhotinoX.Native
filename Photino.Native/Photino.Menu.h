@@ -92,6 +92,18 @@ namespace PhotinoX::Native
             || role == PhotinoMenuItemRole::HelpMenu;
     }
 
+    // Roles the framework executes itself: neither AppKit nor Win32 has a command for them, so
+    // the backend calls back into Photino (reload, zoom, WebView2 dev tools). Platform roles
+    // (About, Quit, Cut and so on) are handled by the system and are not part of this set.
+    constexpr bool IsFrameworkRole(PhotinoMenuItemRole role) noexcept
+    {
+        return role == PhotinoMenuItemRole::Reload
+            || role == PhotinoMenuItemRole::ToggleDevTools
+            || role == PhotinoMenuItemRole::ZoomIn
+            || role == PhotinoMenuItemRole::ZoomOut
+            || role == PhotinoMenuItemRole::ResetZoom;
+    }
+
     // One node of the menu tree. The tree travels as a flat array in preorder:
     // ParentIndex points at the index of the parent node in the same array.
     //

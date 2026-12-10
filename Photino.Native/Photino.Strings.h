@@ -27,6 +27,17 @@ namespace PhotinoX::Native
     std::vector<PlatformString> ToPlatformStringList(Utf8String* values, int count);
     char** CopyUtf8StringArray(const std::vector<PlatformString>& values, int* resultCount);
 
+    // ASCII helpers shared by the menu contract and the shortcut tables. Locale-independent on
+    // purpose: shortcut names and characters are compared byte by byte, never through the C
+    // locale, so the same key string means the same thing on every machine.
+    constexpr char LowerAscii(char value) noexcept
+    {
+        return value >= 'A' && value <= 'Z' ? static_cast<char>(value - 'A' + 'a') : value;
+    }
+
+    // Case-insensitive comparison against an ASCII literal. A null literal matches an empty value.
+    bool EqualsAsciiIgnoreCase(const std::string& value, const char* literal) noexcept;
+
 #if defined(__APPLE__) && defined(__OBJC__)
     inline NSString* ToNSString(const PlatformString& value)
     {

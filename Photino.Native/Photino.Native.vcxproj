@@ -304,6 +304,7 @@
     <ClCompile Include="Exports.Menu.cpp" />
     <ClCompile Include="Exports.Window.cpp" />
     <ClCompile Include="Photino.Memory.cpp" />
+    <ClCompile Include="Photino.Menu.cpp" />
     <ClCompile Include="Photino.Strings.cpp" />
     <ClCompile Include="Photino.Windows.cpp" />
     <ClCompile Include="Photino.Windows.DarkMode.cpp" />
@@ -325,6 +326,8 @@
     <ClInclude Include="Photino.h" />
     <ClInclude Include="Photino.InitParams.h" />
     <ClInclude Include="Photino.Menu.h" />
+    <ClInclude Include="Photino.Menu.Model.h" />
+    <ClInclude Include="Photino.Menu.Validation.h" />
     <ClInclude Include="Photino.Linux.Debug.h" />
     <ClInclude Include="Photino.Linux.Internal.h" />
     <ClInclude Include="Photino.Linux.State.h" />
