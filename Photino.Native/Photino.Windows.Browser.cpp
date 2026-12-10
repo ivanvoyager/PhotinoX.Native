@@ -13,6 +13,8 @@
 
 #include <algorithm>
 #include <cassert>
+#include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -26,6 +28,65 @@ namespace
     PlatformString g_webview2RuntimePath;
     bool g_allowWebView2RuntimeInstall = false;
 
+    // WebView2 completes its asynchronous calls after they return, and the completion can
+    // arrive when the window that started it is already destroyed. The handler only keeps a
+    // weak token: Photino resets the owning pointer when it dies, and the expired token tells
+    // the handler to drop the result instead of writing into freed memory.
+    using WebView2AttachWeakToken = std::weak_ptr<const void>;
+
+    template <typename THandler, typename TResult>
+    class WebView2CompletionHandler final
+        : public RuntimeClass<RuntimeClassFlags<ClassicCom>, FtmBase, THandler>
+    {
+    public:
+        WebView2CompletionHandler(WebView2AttachWeakToken token, std::function<HRESULT(HRESULT, TResult*)> callback)
+            : token_(std::move(token))
+            , callback_(std::move(callback))
+        {
+        }
+
+        STDMETHOD(Invoke)(HRESULT result, TResult* value) override
+        {
+            if (token_.expired() || !callback_)
+                return result;
+
+            return callback_(result, value);
+        }
+
+    private:
+        WebView2AttachWeakToken token_;
+        std::function<HRESULT(HRESULT, TResult*)> callback_;
+    };
+
+    // Completion of CreateCoreWebView2Controller: the window got its WebView2 controller, or
+    // the creation was aborted because the window was gone before it existed.
+    ComPtr<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler> MakeControllerCompletedHandler(
+        WebView2AttachWeakToken token, std::function<HRESULT(HRESULT, ICoreWebView2Controller*)> callback)
+    {
+        return Make<WebView2CompletionHandler<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler, ICoreWebView2Controller>>(
+            std::move(token), std::move(callback));
+    }
+
+    // Completion of CreateCoreWebView2EnvironmentWithOptions: the environment is ready and
+    // creating the controller is the next step.
+    ComPtr<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler> MakeEnvironmentCompletedHandler(
+        WebView2AttachWeakToken token, std::function<HRESULT(HRESULT, ICoreWebView2Environment*)> callback)
+    {
+        return Make<WebView2CompletionHandler<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, ICoreWebView2Environment>>(
+            std::move(token), std::move(callback));
+    }
+
+    // Completion of AddScriptToExecuteOnDocumentCreated. TResult is the pointee, so
+    // "const wchar_t" makes the handler report the script id as LPCWSTR.
+    ComPtr<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler> MakeScriptAddedCompletedHandler(
+        WebView2AttachWeakToken token, std::function<HRESULT(HRESULT, const wchar_t*)> callback)
+    {
+        return Make<WebView2CompletionHandler<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler, const wchar_t>>(
+            std::move(token), std::move(callback));
+    }
+
+    // Identifies the browser process an environment belongs to: WebView2 shares a process and
+    // its cache only between windows with the same runtime path and the same user data folder.
     WebView2EnvironmentSharingKey BuildWebView2EnvironmentSharingKey(const PlatformString& runtimePath, const PlatformString& userDataFolder)
     {
         WebView2EnvironmentSharingKey key;
@@ -34,6 +95,9 @@ namespace
         return key;
     }
 
+    // Describes how a shared environment must be configured. Browser arguments and custom
+    // schemes are fixed at creation, so a second window with the same sharing key but a
+    // different environment key is a conflict: the configuration that started first wins.
     WebView2EnvironmentKey BuildWebView2EnvironmentKey(const PlatformString& additionalBrowserArguments, const std::vector<PlatformString>& customSchemeNames)
     {
         WebView2EnvironmentKey key;
@@ -899,12 +963,10 @@ HRESULT Photino::HandlePermissionRequested(ICoreWebView2* webview, ICoreWebView2
 
 HRESULT Photino::HandleWebViewControllerCreated(HRESULT result, ICoreWebView2Controller* controller)
 {
+    // The failure is only reported to the caller: this runs inside a WebView2 completion
+    // callback, where a modal message box would block the UI thread.
     if (FAILED(result))
-    {
-        _com_error err(result);
-        MessageBoxW(platform_->hWnd, err.ErrorMessage(), L"Error creating webview controller", MB_OK);
         return result;
-    }
 
     if (!controller) return E_POINTER;
 
@@ -991,7 +1053,12 @@ HRESULT Photino::HandleWebViewControllerCreated(HRESULT result, ICoreWebView2Con
 
     hr = platform_->webViewWindow->AddScriptToExecuteOnDocumentCreated(
         L"window.external = { sendMessage: function(message) { window.chrome.webview.postMessage(message); }, receiveMessage: function(callback) { window.chrome.webview.addEventListener('message', function(e) { callback(e.data); }); } };",
-        Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>(this, &Photino::HandleScriptAddedOnDocumentCreated)
+        MakeScriptAddedCompletedHandler(
+            platform_->webView2AttachToken,
+            [this](HRESULT scriptResult, const wchar_t* scriptId)
+            {
+                return HandleScriptAddedOnDocumentCreated(scriptResult, scriptId);
+            })
             .Get());
     if (FAILED(hr)) return hr;
 
@@ -1000,12 +1067,10 @@ HRESULT Photino::HandleWebViewControllerCreated(HRESULT result, ICoreWebView2Con
 
 HRESULT Photino::HandleWebViewEnvironmentCreated(HRESULT result, ICoreWebView2Environment* environment)
 {
+    // Same rule as the controller completion: no dialog from a callback, the failure goes back
+    // to the caller.
     if (FAILED(result))
-    {
-        _com_error err(result);
-        MessageBoxW(platform_->hWnd, err.ErrorMessage(), L"Error creating webview environment", MB_OK);
         return result;
-    }
 
     if (!environment)
         return E_POINTER;
@@ -1017,6 +1082,8 @@ HRESULT Photino::HandleWebViewEnvironmentCreated(HRESULT result, ICoreWebView2En
 
     if (cacheResult == WebView2EnvironmentCache::Result::Conflict)
     {
+        // The one error worth a dialog: the developer must see it, and this is a configuration
+        // mistake rather than a race with a window being destroyed.
         MessageBoxW(
             platform_->hWnd,
             L"Conflicting WebView2 environment configuration for the same runtime path and user data folder.",
@@ -1036,15 +1103,16 @@ HRESULT Photino::HandleWebViewEnvironmentCreated(HRESULT result, ICoreWebView2En
 
     hr = environmentToUse->CreateCoreWebView2Controller(
         platform_->hWnd,
-        Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(this, &Photino::HandleWebViewControllerCreated)
+        MakeControllerCompletedHandler(
+            platform_->webView2AttachToken,
+            [this](HRESULT controllerResult, ICoreWebView2Controller* controller)
+            {
+                return HandleWebViewControllerCreated(controllerResult, controller);
+            })
             .Get());
 
-    if (FAILED(hr))
-    {
-        _com_error err(hr);
-        MessageBoxW(platform_->hWnd, err.ErrorMessage(), L"Error creating webview controller", MB_OK);
-    }
-
+    // A rejected call never reaches the completion handler, so this is the only place the
+    // failure shows up. It is still returned rather than shown, for the same reason.
     return hr;
 }
 
@@ -1223,7 +1291,12 @@ void Photino::AttachWebView()
 
         hr = cachedEnvironment->CreateCoreWebView2Controller(
             platform_->hWnd,
-            Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(this, &Photino::HandleWebViewControllerCreated)
+            MakeControllerCompletedHandler(
+                platform_->webView2AttachToken,
+                [this](HRESULT controllerResult, ICoreWebView2Controller* controller)
+                {
+                    return HandleWebViewControllerCreated(controllerResult, controller);
+                })
                 .Get());
 
         if (FAILED(hr))
@@ -1268,7 +1341,12 @@ void Photino::AttachWebView()
     PCWSTR userDataFolderPath = userDataFolder.empty() ? nullptr : userDataFolder.c_str();
 
     HRESULT envResult = CreateCoreWebView2EnvironmentWithOptions(runtimePath, userDataFolderPath, options.Get(),
-                        Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(this, &Photino::HandleWebViewEnvironmentCreated)
+                        MakeEnvironmentCompletedHandler(
+                            platform_->webView2AttachToken,
+                            [this](HRESULT environmentResult, ICoreWebView2Environment* environment)
+                            {
+                                return HandleWebViewEnvironmentCreated(environmentResult, environment);
+                            })
                         .Get());
 
     if (FAILED(envResult))

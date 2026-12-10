@@ -213,6 +213,9 @@ Photino::Photino(PhotinoInitParams* initParams) : platform_(std::make_unique<Win
 
 Photino::~Photino()
 {
+    // Nothing asynchronous may come back to a window that no longer exists.
+    platform_->webView2AttachToken.reset();
+
     delete dialog_;
     dialog_ = nullptr;
 
