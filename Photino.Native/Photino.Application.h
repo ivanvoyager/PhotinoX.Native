@@ -118,7 +118,19 @@ namespace PhotinoX::Native
         void StopApplicationLoop() noexcept;
 #endif
 
+        // True from the start of Run() until the loop stops. A window created before Run() — the
+        // usual case for the main window — sees false here, which is why the lifecycle checks
+        // lean on !IsRunning() instead of on the dispatcher.
         bool IsRunning() const noexcept;
+
+        // True while RunCore() is looping. Callers use it to tell "the loop is alive" from
+        // "Run() already returned": the flag is cleared once the loop exits, while isShuttingDown_
+        // survives until the next Run().
+        bool IsInMainLoop() const noexcept;
+
+        // True once shutdown was requested, until the next Run() resets it. Unlike
+        // IsInMainLoop() it outlives the loop, so it answers "is the application on its way out",
+        // not "is the loop alive".
         bool IsShuttingDown() const noexcept;
 
         int Run(const PhotinoApplicationInitParams* initParams);
