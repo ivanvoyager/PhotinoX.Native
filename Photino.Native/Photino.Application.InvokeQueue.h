@@ -32,6 +32,11 @@ namespace PhotinoX::Native
         InvokeQueue(const InvokeQueue&) = delete;
         InvokeQueue& operator=(const InvokeQueue&) = delete;
 
+        // Delivers the call on the dispatcher thread and waits for it: inline when the caller
+        // already is that thread, through the queue otherwise. False when the application is
+        // shutting down or the entry was released before the dispatcher ran it.
+        bool Invoke(InvokeStateCallback callback, void* state);
+
         // False when the entry is not accepted: null callbacks, a stopped or shutting down
         // application, or an allocation failure.
         bool Push(InvokeStateCallback callback, ReleaseStateCallback release, void* state) noexcept;

@@ -5,7 +5,6 @@
 #include "Photino.h"
 
 #include <cassert>
-#include <condition_variable>
 #include <cstdlib>
 #include <stdexcept>
 
@@ -13,47 +12,9 @@ using namespace PhotinoX::Native;
 
 namespace
 {
+    // Set for the dispatcher thread for the whole Run(): the token every dispatcher-thread-only
+    // operation checks instead of touching the loop state itself.
     thread_local bool g_hasDispatcherAccess = false;
-
-    struct SyncInvokeRecord final
-    {
-        InvokeStateCallback callback = nullptr;
-        void* state = nullptr;
-        std::mutex mutex;
-        std::condition_variable completionNotifier;
-        bool completed = false;
-        bool canceled = false;
-    };
-
-    // The waiter keeps the record on its stack and only returns after this thread
-    // releases the mutex, so signalling must be the last access to the record
-    // (see tryphotino/photino.Native#186).
-    void RunSyncInvoke(void* data)
-    {
-        auto record = static_cast<SyncInvokeRecord*>(data);
-        assert(record);
-
-        record->callback(record->state);
-
-        {
-            std::scoped_lock guard(record->mutex);
-            record->completed = true;
-            record->completionNotifier.notify_one();
-        }
-    }
-
-    void ReleaseSyncInvoke(void* data)
-    {
-        auto record = static_cast<SyncInvokeRecord*>(data);
-        assert(record);
-
-        {
-            std::scoped_lock guard(record->mutex);
-            record->canceled = true;
-            record->completed = true;
-            record->completionNotifier.notify_one();
-        }
-    }
 }
 
 PhotinoApplication& PhotinoApplication::Instance()
@@ -309,32 +270,7 @@ bool PhotinoApplication::CheckAccess() const noexcept
 
 bool PhotinoApplication::Invoke(InvokeStateCallback callback, void* state)
 {
-    assert(callback);
-
-    if (!callback || IsShuttingDown())
-        return false;
-
-    if (CheckAccess())
-    {
-        callback(state);
-        return true;
-    }
-
-    // An accepted entry gets exactly one of RunSyncInvoke/ReleaseSyncInvoke.
-    // The mutex is locked before enqueueing, and wait does not return until the
-    // dispatcher has completed its last access to this stack-owned record.
-    SyncInvokeRecord record{callback, state};
-    std::unique_lock lock(record.mutex);
-
-    if (!BeginInvoke(RunSyncInvoke, ReleaseSyncInvoke, &record))
-        return false;
-
-    record.completionNotifier.wait(lock, [&record]
-    {
-        return record.completed;
-    });
-
-    return !record.canceled;
+    return pendingInvokes_.Invoke(callback, state);
 }
 
 bool PhotinoApplication::BeginInvoke(InvokeStateCallback callback, ReleaseStateCallback release, void* state) noexcept
