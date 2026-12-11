@@ -6,6 +6,7 @@
 #include "Photino.Application.InitParams.h"
 #include "Photino.Application.Options.h"
 #include "Photino.Application.Notifications.h"
+#include "Photino.Application.WindowCollection.h"
 
 #include <atomic>
 #include <deque>
@@ -48,7 +49,7 @@ namespace PhotinoX::Native
 
         PhotinoApplicationOptions options_;
 
-        std::vector<Photino*> windows_;
+        WindowCollection windows_;
 
         std::mutex pendingInvokesMutex_;
         std::deque<PendingInvoke> pendingInvokes_;
@@ -146,7 +147,6 @@ namespace PhotinoX::Native
         void Shutdown(int exitCode = 0, bool force = false) noexcept;
 
         void HandleShutdown(int exitCode, bool force) noexcept;
-        void CloseWindows() noexcept;
         void CompleteShutdown() noexcept;
 
         bool CheckAccess() const noexcept;
@@ -165,8 +165,8 @@ namespace PhotinoX::Native
         bool RegisterWindow(Photino* photino);
         void UnregisterWindow(Photino* photino) noexcept;
 
-        const std::vector<Photino*>& Windows() const noexcept { return windows_; }
-        std::size_t WindowCount() const noexcept { return windows_.size(); }
+        const std::vector<Photino*>& Windows() const noexcept { return windows_.Items(); }
+        std::size_t WindowCount() const noexcept { return windows_.Size(); }
         bool GetWindows(void** states, int* count) const;
 
         // Callback invokers

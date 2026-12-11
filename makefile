@@ -100,6 +100,7 @@ build-photino-mac-universal: generate-version-header | $(DEST_PATH_X64)
 		$(SRC)/Photino.WindowState.cpp \
 		$(SRC)/Photino.Application.cpp \
 		$(SRC)/Photino.Application.Callbacks.cpp \
+		$(SRC)/Photino.Application.WindowCollection.cpp \
 		$(SRC)/Photino.Application.Mac.mm \
 		$(SRC)/Photino.Application.Mac.NotificationDelegate.mm \
 		$(SRC)/Photino.Application.Mac.AppDelegate.mm \
@@ -144,6 +145,7 @@ build-photino-linux-x64: generate-version-header | $(DEST_PATH_X64)
 		$(SRC)/Photino.WindowState.cpp \
 		$(SRC)/Photino.Application.cpp \
 		$(SRC)/Photino.Application.Callbacks.cpp \
+		$(SRC)/Photino.Application.WindowCollection.cpp \
 		$(SRC)/Photino.Application.Linux.cpp \
 		$(SRC)/Photino.Linux.Browser.cpp \
 		$(SRC)/Photino.Linux.Dialog.cpp \
@@ -173,6 +175,7 @@ build-photino-linux-arm64: generate-version-header | $(DEST_PATH_ARM64)
 		$(SRC)/Photino.WindowState.cpp \
 		$(SRC)/Photino.Application.cpp \
 		$(SRC)/Photino.Application.Callbacks.cpp \
+		$(SRC)/Photino.Application.WindowCollection.cpp \
 		$(SRC)/Photino.Application.Linux.cpp \
 		$(SRC)/Photino.Linux.Browser.cpp \
 		$(SRC)/Photino.Linux.Dialog.cpp \

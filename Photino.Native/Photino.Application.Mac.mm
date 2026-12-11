@@ -47,7 +47,7 @@ NSApplication* PhotinoX::Native::EnsureApplication()
     return application;
 }
 
-PhotinoApplication::PhotinoApplication() : platform_(std::make_unique<MacApplicationState>())
+PhotinoApplication::PhotinoApplication() : windows_(*this), platform_(std::make_unique<MacApplicationState>())
 {
     platform_->appDelegate = [[AppDelegate alloc] init];
 

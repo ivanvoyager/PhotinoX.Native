@@ -3,9 +3,7 @@
 #include "Photino.Application.Notifications.h"
 
 #include "Photino.h"
-#include "Photino.Memory.h"
 
-#include <algorithm>
 #include <cassert>
 #include <condition_variable>
 #include <cstdlib>
@@ -162,7 +160,7 @@ int PhotinoApplication::Run(const PhotinoApplicationInitParams* initParams)
 
     auto stopRunning = [&]
     {
-        assert(windows_.empty());
+        assert(windows_.Empty());
 
         isShuttingDown_.store(true, std::memory_order_release);
         ReleasePendingInvokes();
@@ -180,7 +178,7 @@ int PhotinoApplication::Run(const PhotinoApplicationInitParams* initParams)
         if (!InitializeCore())
         {
             isShuttingDown_.store(true, std::memory_order_release);
-            CloseWindows();
+            windows_.CloseAll();
             stopRunning();
             return -1;
         }
@@ -194,7 +192,7 @@ int PhotinoApplication::Run(const PhotinoApplicationInitParams* initParams)
         if (pendingShutdown)
             HandleShutdown(pendingShutdownExitCode, pendingShutdownForce);
 
-        if (IsShuttingDown() && windows_.empty())
+        if (IsShuttingDown() && windows_.Empty())
         {
             int exitCode = exitCode_.load(std::memory_order_acquire);
             exitCode = InvokeExit(exitCode);
@@ -227,10 +225,10 @@ int PhotinoApplication::Run(const PhotinoApplicationInitParams* initParams)
     {
         isInMainLoop_.store(false, std::memory_order_release);
 
-        if (!windows_.empty())
+        if (!windows_.Empty())
         {
             isShuttingDown_.store(true, std::memory_order_release);
-            CloseWindows();
+            windows_.CloseAll();
         }
 
         if (applicationLoopInitialized)
@@ -282,30 +280,17 @@ void PhotinoApplication::HandleShutdown(int exitCode, bool force) noexcept
     exitCode_.store(exitCode, std::memory_order_release);
     isShuttingDown_.store(true, std::memory_order_release);
 
-    CloseWindows();
+    windows_.CloseAll();
 
-    if (windows_.empty())
+    if (windows_.Empty())
         CompleteShutdown();
-}
-
-void PhotinoApplication::CloseWindows() noexcept
-{
-    assert(CheckAccess());
-
-    const auto windows = windows_;
-
-    for (auto iterator = windows.rbegin(); iterator != windows.rend(); ++iterator)
-    {
-        if (*iterator)
-            (*iterator)->Close();
-    }
 }
 
 void PhotinoApplication::CompleteShutdown() noexcept
 {
     assert(CheckAccess());
     assert(IsShuttingDown());
-    assert(windows_.empty());
+    assert(windows_.Empty());
 
     if (!IsInMainLoop())
         return;
@@ -495,86 +480,15 @@ int PhotinoApplication::ShowNotification(const PhotinoNotificationShowParams* sh
 
 bool PhotinoApplication::RegisterWindow(Photino* photino)
 {
-    assert(CheckAccess() || !IsRunning());
-    assert(photino);
-    if (!photino) return false;
-
-    const auto iterator = std::find(windows_.begin(), windows_.end(), photino);
-    assert(iterator == windows_.end());
-
-   if (iterator != windows_.end())
-        return true;
-
-    windows_.push_back(photino);
-
-    void* newItem = photino->CallbackState();
-
-    return InvokeWindowCollectionChanged(NotifyCollectionChangedAction::Add, &newItem, 1, nullptr, 0);
+    return windows_.Register(photino);
 }
 
 void PhotinoApplication::UnregisterWindow(Photino* photino) noexcept
 {
-    // Before the loop starts there is no dispatcher thread, and the only thread touching the
-    // list is the caller's: same rule as RegisterWindow, so a window shown before Run() can
-    // also be closed before Run() instead of tripping this assert.
-    assert(CheckAccess() || !IsRunning());
-    assert(photino);
-    if (!photino) return;
-
-    const auto iterator = std::find(windows_.begin(), windows_.end(), photino);
-    assert(iterator != windows_.end());
-
-    if (iterator == windows_.end())
-        return;
-
-    void* oldItem = photino->CallbackState();
-
-    windows_.erase(iterator);
-
-    InvokeWindowCollectionChanged(NotifyCollectionChangedAction::Remove, nullptr, 0, &oldItem, 1);
-
-    // CompleteShutdown belongs to a running loop: after Run() returned the application is
-    // stopped, and a window created and closed afterwards must simply leave the list.
-    // isShuttingDown_ stays true until the next Run(), so the flag alone is not enough here.
-    if (IsInMainLoop() && IsShuttingDown() && windows_.empty())
-        CompleteShutdown();
+    windows_.Unregister(photino);
 }
 
 bool PhotinoApplication::GetWindows(void** states, int* count) const
 {
-    // Same exception as RegisterWindow and UnregisterWindow: before the loop starts the list
-    // is owned by the calling thread, so reading it is safe.
-    const bool hasAccess = CheckAccess() || !IsRunning();
-
-    assert(hasAccess);
-    assert(states);
-    assert(count);
-
-    if (!states || !count || !hasAccess)
-        return false;
-
-    *states = nullptr;
-    *count = 0;
-
-    const auto windowCount = windows_.size();
-
-    if (windowCount == 0)
-        return true;
-
-    const auto size = windowCount * sizeof(void*);
-
-    auto values = static_cast<void**>(AllocateMemory(static_cast<int>(size)));
-
-    if (!values)
-        return false;
-
-    for (std::size_t i = 0; i < windowCount; ++i)
-    {
-        values[i] = windows_[i]->CallbackState();
-    }
-
-    *states = values;
-    *count = static_cast<int>(windowCount);
-
-    return true;
+    return windows_.Get(states, count);
 }
