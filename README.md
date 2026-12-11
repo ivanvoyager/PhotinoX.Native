@@ -116,6 +116,8 @@ Every make build prints which mode it uses (`Assertion checks: enabled|disabled`
 
 Windows is unaffected: the `Release` configuration in `Photino.Native.vcxproj` already defines `NDEBUG`.
 
+On Windows, window and file-dialog creation verifies that the calling thread is in an initialized single-threaded apartment. The check is an explicit `abort()` rather than `assert()`, because an assertion does not stop a host process that loaded the library without a debugger. Debug builds abort when the thread has no single-threaded apartment, which would leave the window without a working WebView2; `Release` builds compile the check out and WebView2 reports `RPC_E_CHANGED_MODE` through the attach-error channel. Bindings that own the apartment (managed `PhotinoX`, `PhotinoX.Cpp`) pass this check by construction; a host that creates windows through the native API directly must provide the apartment itself.
+
 ## Windows
 
 Requirements:
