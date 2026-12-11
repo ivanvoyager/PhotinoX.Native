@@ -133,6 +133,10 @@ namespace PhotinoX::Native
 
     class Photino;
 
+    // Windows: every window, its WebView2 environment and the native dialogs live on a thread that
+    // owns a single-threaded apartment with a message loop. The hosting binding initializes the
+    // apartment before the first window is created; the native layer only verifies it in Debug.
+    // Other platforms have no such requirement.
     struct PhotinoInitParams
     {
         static constexpr int NativeAbiVersion = 10;
