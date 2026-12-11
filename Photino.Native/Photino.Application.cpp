@@ -339,25 +339,8 @@ bool PhotinoApplication::Invoke(InvokeStateCallback callback, void* state)
 
 bool PhotinoApplication::BeginInvoke(InvokeStateCallback callback, ReleaseStateCallback release, void* state) noexcept
 {
-    assert(callback);
-    assert(release);
-
-    if (!callback || !release || !IsRunning() || IsShuttingDown())
+    if (!pendingInvokes_.Push(callback, release, state))
         return false;
-
-    try
-    {
-        std::scoped_lock lock(pendingInvokesMutex_);
-
-        if (!IsRunning() || IsShuttingDown())
-            return false;
-
-        pendingInvokes_.push_back({callback, release, state});
-    }
-    catch (...)
-    {
-        return false;
-    }
 
     if (IsInMainLoop())
         RequestPendingInvokesCore();
@@ -367,57 +350,21 @@ bool PhotinoApplication::BeginInvoke(InvokeStateCallback callback, ReleaseStateC
 
 void PhotinoApplication::ProcessPendingInvokes() noexcept
 {
-    assert(CheckAccess());
-
-    if (!CheckAccess())
-        return;
-
-    std::deque<PendingInvoke> pendingInvokes;
-
-    {
-        std::scoped_lock lock(pendingInvokesMutex_);
-        pendingInvokes.swap(pendingInvokes_);
-    }
-
-    auto iterator = pendingInvokes.begin();
-
-    for (; iterator != pendingInvokes.end(); ++iterator)
-    {
-        if (IsShuttingDown())
-            break;
-
-        iterator->callback(iterator->state);
-    }
-
-    for (; iterator != pendingInvokes.end(); ++iterator)
-        iterator->release(iterator->state);
-
-    if (!IsShuttingDown())
+    // Another pass only while the application still runs: after a shutdown starts, whatever is
+    // left in the queue is released by Process() and nothing new is dispatched.
+    if (pendingInvokes_.Process() && !IsShuttingDown())
         RequestPendingInvokes();
 }
 
 void PhotinoApplication::RequestPendingInvokes() noexcept
 {
-    bool hasPendingInvokes;
-    {
-        std::scoped_lock lock(pendingInvokesMutex_);
-        hasPendingInvokes = !pendingInvokes_.empty();
-    }
-
-    if (hasPendingInvokes)
+    if (pendingInvokes_.HasPending())
         RequestPendingInvokesCore();
 }
 
 void PhotinoApplication::ReleasePendingInvokes() noexcept
 {
-    std::deque<PendingInvoke> pendingInvokes;
-    {
-        std::scoped_lock lock(pendingInvokesMutex_);
-        pendingInvokes.swap(pendingInvokes_);
-    }
-
-    for (const auto& pendingInvoke : pendingInvokes)
-        pendingInvoke.release(pendingInvoke.state);
+    pendingInvokes_.ReleaseAll();
 }
 
 void PhotinoApplication::GetNotificationsEnabled(bool* enabled) const noexcept

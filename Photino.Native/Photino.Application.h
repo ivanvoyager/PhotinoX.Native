@@ -6,12 +6,11 @@
 #include "Photino.Application.InitParams.h"
 #include "Photino.Application.Options.h"
 #include "Photino.Application.Notifications.h"
+#include "Photino.Application.InvokeQueue.h"
 #include "Photino.Application.WindowCollection.h"
 
 #include <atomic>
-#include <deque>
 #include <memory>
-#include <mutex>
 #include <vector>
 
 namespace PhotinoX::Native
@@ -28,13 +27,6 @@ namespace PhotinoX::Native
     class PhotinoApplication final
     {
       private:
-        struct PendingInvoke final
-        {
-            InvokeStateCallback callback = nullptr;
-            ReleaseStateCallback release = nullptr;
-            void* state = nullptr;
-        };
-
         StartupCallback startupCallback_ = nullptr;
         ShutdownRequestedCallback shutdownRequestedCallback_ = nullptr;
         ExitCallback exitCallback_ = nullptr;
@@ -50,9 +42,7 @@ namespace PhotinoX::Native
         PhotinoApplicationOptions options_;
 
         WindowCollection windows_;
-
-        std::mutex pendingInvokesMutex_;
-        std::deque<PendingInvoke> pendingInvokes_;
+        InvokeQueue pendingInvokes_;
 
         std::atomic_bool isRunning_{false};
         std::atomic_bool isInMainLoop_{false};

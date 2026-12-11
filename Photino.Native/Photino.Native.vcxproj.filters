@@ -69,6 +69,9 @@
     <ClCompile Include="Photino.Application.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Photino.Application.InvokeQueue.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="Photino.Application.WindowCollection.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -225,6 +228,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Photino.Application.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Photino.Application.InvokeQueue.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Photino.Application.WindowCollection.h">
