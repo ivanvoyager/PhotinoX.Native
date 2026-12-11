@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <cassert>
+#include <filesystem>
 
 #include <Windows.h>
 
@@ -110,6 +111,27 @@ PhotinoApplication::PhotinoApplication()
 }
 
 PhotinoApplication::~PhotinoApplication() = default;
+
+PlatformString PhotinoApplication::GetExecutableName() const noexcept
+{
+    std::wstring path(260, L'\0');
+
+    for (;;)
+    {
+        const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+
+        if (length == 0)
+            return L"PhotinoX";
+
+        if (length < path.size() - 1)
+        {
+            path.resize(length);
+            return std::filesystem::path(path).stem().wstring();
+        }
+
+        path.resize(path.size() * 2);
+    }
+}
 
 void PhotinoApplication::ValidateInitParams(const PhotinoApplicationInitParams* initParams)
 {

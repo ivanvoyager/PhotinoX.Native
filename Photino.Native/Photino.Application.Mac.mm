@@ -16,7 +16,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <mutex>
+#include <string>
+
+#include <mach-o/dyld.h>
 
 using namespace PhotinoX::Native;
 
@@ -79,6 +83,20 @@ PhotinoApplication::~PhotinoApplication()
         [platform_->notificationDelegate release];
         platform_->notificationDelegate = nil;
     }
+}
+
+PlatformString PhotinoApplication::GetExecutableName() const noexcept
+{
+    std::uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+
+    std::string path(size, '\0');
+
+    if (_NSGetExecutablePath(path.data(), &size) != 0)
+        return "PhotinoX";
+
+    path.resize(std::char_traits<char>::length(path.c_str()));
+    return std::filesystem::path(path).stem().string();
 }
 
 void PhotinoApplication::ValidateInitParams(const PhotinoApplicationInitParams* initParams)

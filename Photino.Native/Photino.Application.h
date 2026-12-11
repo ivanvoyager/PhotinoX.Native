@@ -83,6 +83,11 @@ namespace PhotinoX::Native
 #ifdef __APPLE__
         bool IsAppBundleProcess() const;
 #endif
+        // Name of the running executable without its extension. Used when the caller leaves the
+        // application name or the notification registration id empty; never throws, falls back
+        // to "PhotinoX" when the executable path cannot be read.
+        PlatformString GetExecutableName() const noexcept;
+
         bool InitializeNotifications();
         void UninitializeNotifications() noexcept;
         int ShowNotificationCore(int notificationId, const PlatformString& title, const PlatformString& body, const PlatformString& iconPath, void* callbackState);

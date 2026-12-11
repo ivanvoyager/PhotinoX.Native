@@ -40,6 +40,20 @@ void PhotinoApplication::InitializeOptions(const PhotinoApplicationInitParams* i
     options_.applicationIconPath = ToPlatformString(initParams->Options.ApplicationIconPath);
     options_.notificationRegistrationId = ToPlatformString(initParams->Options.NotificationRegistrationId);
 
+    // A binding may leave the name unset, so the executable name is the shared default: it feeds
+    // the Windows AppUserModelId, the Linux desktop-entry hint and the default macOS menu. Both
+    // fields fall back independently, the same way managed defaults its name and registration id.
+    if (options_.applicationName.empty() || options_.notificationRegistrationId.empty())
+    {
+        const PlatformString executableName = GetExecutableName();
+
+        if (options_.applicationName.empty())
+            options_.applicationName = executableName;
+
+        if (options_.notificationRegistrationId.empty())
+            options_.notificationRegistrationId = executableName;
+    }
+
     notificationsEnabled_.store(initParams->Options.NotificationsEnabled, std::memory_order_release);
 }
 

@@ -6,9 +6,14 @@
 #include "Photino.Strings.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <string>
+
+#include <unistd.h>
 
 #include <glib.h>
 #include <gtk/gtk.h>
@@ -162,6 +167,17 @@ PhotinoApplication::PhotinoApplication()
 }
 
 PhotinoApplication::~PhotinoApplication() = default;
+
+PlatformString PhotinoApplication::GetExecutableName() const noexcept
+{
+    std::array<char, 4096> path{};
+    const ssize_t length = readlink("/proc/self/exe", path.data(), path.size());
+
+    if (length <= 0)
+        return "PhotinoX";
+
+    return std::filesystem::path(std::string(path.data(), static_cast<std::size_t>(length))).stem().string();
+}
 
 void PhotinoApplication::ValidateInitParams(const PhotinoApplicationInitParams* initParams)
 {
