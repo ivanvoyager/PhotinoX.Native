@@ -59,6 +59,13 @@ namespace PhotinoX::Native
         std::atomic_bool shutdownCompleted_{false};
         std::atomic_int exitCode_{0};
 
+        // A shutdown requested before Run() had a loop to shut down. The main window is created
+        // before the loop, so a request coming from its callbacks is kept here and taken by the
+        // next Run(), which honors it once startup has run.
+        std::atomic_bool pendingShutdown_{false};
+        std::atomic_int pendingShutdownExitCode_{0};
+        std::atomic_bool pendingShutdownForce_{false};
+
         std::atomic_bool notificationsInitialized_{false};
         std::atomic_bool notificationsEnabled_{true};
 

@@ -151,6 +151,12 @@ int PhotinoApplication::Run(const PhotinoApplicationInitParams* initParams)
     isInMainLoop_.store(false, std::memory_order_release);
     exitCode_.store(0, std::memory_order_release);
 
+    // Taken here rather than at the point of use, so that a failed initialization cannot leak
+    // a request recorded before this Run() into the next one.
+    const bool pendingShutdown = pendingShutdown_.exchange(false, std::memory_order_acq_rel);
+    const int pendingShutdownExitCode = pendingShutdownExitCode_.load(std::memory_order_acquire);
+    const bool pendingShutdownForce = pendingShutdownForce_.load(std::memory_order_acquire);
+
     if (notificationsEnabled_.load(std::memory_order_acquire))
         InitializeNotifications();
 
@@ -181,6 +187,12 @@ int PhotinoApplication::Run(const PhotinoApplicationInitParams* initParams)
         applicationLoopInitialized = true;
 
         InvokeStartup();
+
+        // A request made before this Run() existed is honored only now: startup callbacks and
+        // the windows they create run first, and then the shutdown takes the same path as one
+        // requested from inside the loop.
+        if (pendingShutdown)
+            HandleShutdown(pendingShutdownExitCode, pendingShutdownForce);
 
         if (IsShuttingDown() && windows_.empty())
         {
@@ -237,7 +249,16 @@ void PhotinoApplication::NotifySessionEnding() noexcept
 void PhotinoApplication::Shutdown(int exitCode, bool force) noexcept
 {
     if (!IsRunning())
+    {
+        // No loop to post to: the window asking for the shutdown is usually created right now,
+        // before Run(). The request is kept for the next Run() instead, whatever the application
+        // did before — between runs the rule is the same as before the first one.
+        pendingShutdownExitCode_.store(exitCode, std::memory_order_release);
+        pendingShutdownForce_.store(force, std::memory_order_release);
+        pendingShutdown_.store(true, std::memory_order_release);
+
         return;
+    }
 
     if (CheckAccess())
     {
