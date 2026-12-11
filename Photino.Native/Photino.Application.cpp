@@ -23,6 +23,8 @@ PhotinoApplication& PhotinoApplication::Instance()
     return application;
 }
 
+// Initialization
+
 void PhotinoApplication::InitializeFromInitParams(const PhotinoApplicationInitParams* initParams)
 {
     ValidateInitParams(initParams);
@@ -80,6 +82,8 @@ void PhotinoApplication::Uninitialize()
     options_.notificationRegistrationId.clear();
 }
 
+// Properties
+
 bool PhotinoApplication::IsRunning() const noexcept
 {
     return isRunning_.load(std::memory_order_acquire);
@@ -94,6 +98,8 @@ bool PhotinoApplication::IsShuttingDown() const noexcept
 {
     return isShuttingDown_.load(std::memory_order_acquire);
 }
+
+// Main loop
 
 int PhotinoApplication::Run(const PhotinoApplicationInitParams* initParams)
 {
@@ -200,6 +206,8 @@ int PhotinoApplication::Run(const PhotinoApplicationInitParams* initParams)
     }
 }
 
+// Shutdown
+
 void PhotinoApplication::NotifySessionEnding() noexcept
 {
     isShuttingDown_.store(true, std::memory_order_release);
@@ -263,6 +271,8 @@ void PhotinoApplication::CompleteShutdown() noexcept
     CompleteShutdownCore(exitCode_.load(std::memory_order_acquire));
 }
 
+// Dispatcher
+
 bool PhotinoApplication::CheckAccess() const noexcept
 {
     return g_hasDispatcherAccess;
@@ -302,6 +312,8 @@ void PhotinoApplication::ReleasePendingInvokes() noexcept
 {
     pendingInvokes_.ReleaseAll();
 }
+
+// Notifications
 
 void PhotinoApplication::GetNotificationsEnabled(bool* enabled) const noexcept
 {
@@ -360,6 +372,8 @@ int PhotinoApplication::ShowNotification(const PhotinoNotificationShowParams* sh
 
     return ShowNotificationCore(showParams->NotificationId, title, body, iconPath, showParams->CallbackState);
 }
+
+// Windows
 
 bool PhotinoApplication::RegisterWindow(Photino* photino)
 {

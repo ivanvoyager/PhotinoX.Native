@@ -96,6 +96,8 @@ namespace PhotinoX::Native
 
     struct PhotinoInitBrowserParams
     {
+        // Initial content: at least one of StartString/StartUrl must be set. When both carry a
+        // value the backends navigate to StartUrl and ignore StartString.
         Utf8String StartString;                                     // #1
         Utf8String StartUrl;                                        // #2
 
