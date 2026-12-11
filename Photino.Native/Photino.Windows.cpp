@@ -2,6 +2,7 @@
 #include "Photino.Dialog.h"
 #include "Photino.Enums.h"
 #include "Photino.Strings.h"
+#include "Photino.Windows.Apartment.h"
 #include "Photino.Windows.DarkMode.h"
 #include "Photino.Windows.Menu.h"
 #include "Photino.Windows.State.h"
@@ -27,6 +28,7 @@ namespace
     {
         return reinterpret_cast<Photino*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     }
+
 }
 
 const HBRUSH darkBrush = CreateSolidBrush(RGB(0, 0, 0));
@@ -71,6 +73,8 @@ void Photino::Register()
 
 Photino::Photino(PhotinoInitParams* initParams) : platform_(std::make_unique<WindowsState>())
 {
+    VerifySingleThreadedApartment();
+
     Register();
 
     assert(initParams);

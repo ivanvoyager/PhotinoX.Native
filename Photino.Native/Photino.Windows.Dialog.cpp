@@ -1,8 +1,10 @@
 #include "Photino.Dialog.h"
 #include "Photino.h"
+#include "Photino.Windows.Apartment.h"
 
 #include <Windows.h>
 #include <cassert>
+#include <cstdlib>
 #include <shobjidl.h>
 
 #include <string>
@@ -89,17 +91,12 @@ namespace
 
 PhotinoDialog::PhotinoDialog(Photino* window)
 {
+    VerifySingleThreadedApartment();
+
     _window = window;
-
-    const HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    _comInitialized = SUCCEEDED(hr);
 }
 
-PhotinoDialog::~PhotinoDialog()
-{
-    if (_comInitialized)
-        CoUninitialize();
-}
+PhotinoDialog::~PhotinoDialog() = default;
 
 namespace
 {

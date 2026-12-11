@@ -64,7 +64,6 @@ namespace PhotinoX::Native
         NSImage* _warningIcon;
 #elif _WIN32
         Photino* _window = nullptr;
-        bool _comInitialized = false;
 #endif
     };
 
