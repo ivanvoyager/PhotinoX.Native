@@ -153,6 +153,7 @@ build-photino-linux-x64: generate-version-header | $(DEST_PATH_X64)
 		$(SRC)/Photino.Linux.Dialog.cpp \
 		$(SRC)/Photino.Linux.Window.cpp \
 		$(SRC)/Photino.Linux.cpp \
+		$(SRC)/Photino.Linux.Menu.cpp \
 		$(SRC)/Photino.Memory.cpp \
 		$(SRC)/Photino.Strings.cpp \
 		$(SRC)/Exports.cpp \
@@ -184,6 +185,7 @@ build-photino-linux-arm64: generate-version-header | $(DEST_PATH_ARM64)
 		$(SRC)/Photino.Linux.Dialog.cpp \
 		$(SRC)/Photino.Linux.Window.cpp \
 		$(SRC)/Photino.Linux.cpp \
+		$(SRC)/Photino.Linux.Menu.cpp \
 		$(SRC)/Photino.Memory.cpp \
 		$(SRC)/Photino.Strings.cpp \
 		$(SRC)/Exports.cpp \

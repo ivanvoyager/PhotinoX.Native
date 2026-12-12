@@ -224,6 +224,15 @@ namespace PhotinoX::Native
         void* GetGtkWidget() const noexcept;
         LinuxState& Platform() noexcept { return *platform_; }
         const LinuxState& Platform() const noexcept { return *platform_; }
+
+        // Reloads the web view content. Used by the Reload menu role; the managed API will
+        // call it later through the same method.
+        void ReloadWebView() const;
+
+        // False when the document has no URL to fetch again, which is the case for content loaded
+        // from a string: reloading such a document would leave a blank page. The Reload role asks
+        // before reloading; greying the item out by this state belongs to stage 5.
+        bool CanReloadWebView() const;
 #elif defined(__APPLE__)
         void* GetNSWindow() const noexcept;
         MacState& Platform() noexcept { return *platform_; }
