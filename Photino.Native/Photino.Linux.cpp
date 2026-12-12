@@ -495,6 +495,10 @@ Photino::Photino(PhotinoInitParams* initParams) : platform_(std::make_unique<Lin
 
 Photino::~Photino()
 {
+    // Runs while the window is being destroyed: the accelerator group has to go back before the
+    // window drops the last reference to it, the widgets are left to GTK.
+    ReleaseWindowMenu(this);
+
     delete dialog_;
     dialog_ = nullptr;
 

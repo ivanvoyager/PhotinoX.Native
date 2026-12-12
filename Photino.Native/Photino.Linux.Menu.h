@@ -41,6 +41,10 @@ namespace PhotinoX::Native
     // GTK together with the window.
     void DestroyWindowMenu(Photino* window) noexcept;
 
+    // Same cleanup for a window that is being destroyed: the accelerator group is released, but
+    // the widgets are left to GTK, which is already tearing the window down.
+    void ReleaseWindowMenu(Photino* window) noexcept;
+
     // Subscription reported for plain Command items; nullptr removes it.
     void SetMenuItemInvokedCallback(PhotinoMenuItemInvokedCallback callback, void* state);
 

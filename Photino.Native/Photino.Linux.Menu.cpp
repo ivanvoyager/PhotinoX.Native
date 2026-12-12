@@ -81,10 +81,11 @@ namespace
     {
         auto* request = static_cast<AboutRequest*>(data);
 
+        // No explicit title: GTK uses the localized default of the dialog, so the window is not
+        // stuck with an English "About" next to a translated body.
         gtk_show_about_dialog(request->parent,
                               "program-name", request->name.c_str(),
                               "version", VER_STR,
-                              "title", "About",
                               nullptr);
 
         if (request->parent)
@@ -100,7 +101,15 @@ namespace
 
         auto* request = new AboutRequest();
         request->parent = gtkWindow ? GTK_WINDOW(g_object_ref(gtkWindow)) : nullptr;
-        request->name = window.GetTitle().empty() ? "PhotinoX" : window.GetTitle();
+
+        // The product identity, not the window title: Windows shows Application.Name in its About
+        // dialog and macOS shows the bundle name, so Linux uses the same value. The window title
+        // stays as the fallback for a caller that left the application name empty.
+        const PlatformString& applicationName = PhotinoApplication::Instance().GetApplicationName();
+        request->name = !applicationName.empty() ? applicationName : window.GetTitle();
+
+        if (request->name.empty())
+            request->name = "PhotinoX";
 
         if (!g_idle_add(ShowAboutDialog, request))
         {
@@ -436,6 +445,45 @@ namespace
         return true;
     }
 
+    // Puts the web view back as the direct child of the window once no menu is left, so the
+    // hierarchy returns to the one windows without a menu always have.
+    void ReleaseMenuContainer(Photino& window)
+    {
+        LinuxState& platform = window.Platform();
+
+        if (!platform.menuContainer || !platform.window || !platform.webview)
+            return;
+
+        GtkWidget* container = platform.menuContainer;
+        GtkWidget* webview = platform.webview;
+
+        // Both widgets lose their parent here, and the parent holds the only reference: the box
+        // would be finalized by the removal from the window before it can be destroyed.
+        g_object_ref(container);
+        g_object_ref(webview);
+
+        if (gtk_widget_get_parent(webview) == container)
+            gtk_container_remove(GTK_CONTAINER(container), webview);
+
+        if (gtk_widget_get_parent(container) == platform.window)
+            gtk_container_remove(GTK_CONTAINER(platform.window), container);
+
+        gtk_container_add(GTK_CONTAINER(platform.window), webview);
+
+        if (gtk_widget_get_visible(platform.window))
+            gtk_widget_show(webview);
+
+        // The web view changed parents, so the window has to lay the hierarchy out again.
+        gtk_widget_queue_resize(platform.window);
+
+        g_object_unref(webview);
+
+        gtk_widget_destroy(container);
+        g_object_unref(container);
+
+        platform.menuContainer = nullptr;
+    }
+
     // ---- roles -------------------------------------------------------------------
 
     void ExecuteRole(PhotinoMenuItemRole role, Photino& window)
@@ -567,7 +615,10 @@ void PhotinoX::Native::ApplyMenuForWindow(Photino* window)
                                   : PhotinoApplication::Instance().Platform().mainMenuModel;
 
     if (source.Empty() || !platform.window)
+    {
+        ReleaseMenuContainer(*window);
         return;
+    }
 
     if (!EnsureMenuContainer(*window))
         return;
@@ -654,6 +705,27 @@ void PhotinoX::Native::DestroyWindowMenu(Photino* window) noexcept
         platform.accelGroup = nullptr;
     }
 
+    platform.menuRoles.clear();
+}
+
+void PhotinoX::Native::ReleaseWindowMenu(Photino* window) noexcept
+{
+    if (!window)
+        return;
+
+    LinuxState& platform = window->Platform();
+
+    // No widget work here: the window and its children are being destroyed and GTK owns them.
+    // Only the reference taken by gtk_accel_group_new() has to go back; the window releases its
+    // own one while it is finalized, so the group must not be detached from it here.
+    if (platform.accelGroup)
+    {
+        g_object_unref(platform.accelGroup);
+        platform.accelGroup = nullptr;
+    }
+
+    platform.menuBar = nullptr;
+    platform.menuContainer = nullptr;
     platform.menuRoles.clear();
 }
 
