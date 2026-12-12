@@ -109,6 +109,10 @@ namespace PhotinoX::Native
         PhotinoApplication(const PhotinoApplication&) = delete;
         PhotinoApplication& operator=(const PhotinoApplication&) = delete;
 
+        // The application name from the init params, or the executable name when the caller left
+        // it empty. The About role shows it, so both backends report the same identity.
+        const PlatformString& GetApplicationName() const noexcept { return options_.applicationName; }
+
 #ifdef _WIN32
         WindowsApplicationState& Platform() noexcept { return *platform_; }
         const WindowsApplicationState& Platform() const noexcept { return *platform_; }

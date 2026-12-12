@@ -9,6 +9,7 @@
 #include "Photino.Strings.h"
 #include "Photino.Windows.State.h"
 #include "Photino.h"
+#include "version.h"
 
 #include <Windows.h>
 #include <shellapi.h>
@@ -370,9 +371,16 @@ namespace
         {
             case PhotinoMenuItemRole::About:
             {
-                // The system dialog, per the plan: no custom About box.
-                const PlatformString& title = window.GetTitle();
-                ShellAboutW(hwnd, title.empty() ? L"PhotinoX" : title.c_str(), nullptr, nullptr);
+                // The system dialog, per the plan: no custom About box. Everything it draws except
+                // the caption and the middle line describes Windows, so the application identity
+                // and the framework version go there: the product name from the init params (the
+                // same value the macOS About panel shows), not the window title.
+                const PlatformString& applicationName = PhotinoApplication::Instance().GetApplicationName();
+                const PlatformString& caption = applicationName.empty() ? window.GetTitle() : applicationName;
+                const std::string version = std::string("PhotinoX ") + VER_STR;
+                const PlatformString details = ToPlatformString(version.c_str());
+
+                ShellAboutW(hwnd, caption.empty() ? L"PhotinoX" : caption.c_str(), details.c_str(), nullptr);
                 break;
             }
 
