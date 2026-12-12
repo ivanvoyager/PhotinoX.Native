@@ -911,6 +911,24 @@ void Photino::BeginWindowResize(PhotinoWindowEdge) const
     // entry point has no originating GdkEventButton context and remains a no-op.
 }
 
+namespace
+{
+    // A NULL cursor means "inherit from the parent window", which leaves the previous resize
+    // cursor in place on a toplevel. Reset with the explicit default cursor instead.
+    void ResetToDefaultCursor(GdkWindow* gdkWindow)
+    {
+        if (!gdkWindow)
+            return;
+
+        GdkDisplay* display = gdk_window_get_display(gdkWindow);
+        GdkCursor* cursor = gdk_cursor_new_from_name(display, "default");
+        gdk_window_set_cursor(gdkWindow, cursor);
+
+        if (cursor)
+            g_object_unref(cursor);
+    }
+}
+
 bool PhotinoX::Native::TryBeginWindowResizeFromChild(Photino* instance, GtkWidget* child, GdkEventButton* event)
 {
     if (!instance || !child || !event)
@@ -930,13 +948,18 @@ bool PhotinoX::Native::TryBeginWindowResizeFromChild(Photino* instance, GtkWidge
     if (border <= 0)
         return false;
 
-    gint x = 0;
-    gint y = 0;
-
-    if (!gtk_widget_translate_coordinates(child, platform.window,
-                                          static_cast<gint>(event->x), static_cast<gint>(event->y),
-                                          &x, &y))
+    // Children such as menu entries have their own GdkWindow, so event->x/y are local to that
+    // window. Root coordinates minus the window origin give real window coordinates.
+    GdkWindow* gtkWindowGdk = gtk_widget_get_window(platform.window);
+    if (!gtkWindowGdk)
         return false;
+
+    gint originX = 0;
+    gint originY = 0;
+    gdk_window_get_origin(gtkWindowGdk, &originX, &originY);
+
+    const int x = static_cast<int>(event->x_root) - originX;
+    const int y = static_cast<int>(event->y_root) - originY;
 
     const int width = gtk_widget_get_allocated_width(platform.window);
     const int height = gtk_widget_get_allocated_height(platform.window);
@@ -959,13 +982,15 @@ void PhotinoX::Native::TryUpdateWindowResizeCursorFromChild(Photino* instance, G
     if (!instance || !child || !event)
         return;
 
-    GdkWindow* gdkWindow = gtk_widget_get_window(child);
+    // The pointer can be over a child GdkWindow of the widget (menus give each entry its own
+    // window), so the cursor has to be set on the window the event came through.
+    GdkWindow* gdkWindow = gdk_event_get_window(reinterpret_cast<GdkEvent*>(event));
     if (!gdkWindow)
         return;
 
     if (!instance->CanBeginResize())
     {
-        gdk_window_set_cursor(gdkWindow, nullptr);
+        ResetToDefaultCursor(gdkWindow);
         return;
     }
 
@@ -973,13 +998,16 @@ void PhotinoX::Native::TryUpdateWindowResizeCursorFromChild(Photino* instance, G
     if (!platform.window)
         return;
 
-    gint x = 0;
-    gint y = 0;
-
-    if (!gtk_widget_translate_coordinates(child, platform.window,
-                                          static_cast<gint>(event->x), static_cast<gint>(event->y),
-                                          &x, &y))
+    GdkWindow* gtkWindowGdk = gtk_widget_get_window(platform.window);
+    if (!gtkWindowGdk)
         return;
+
+    gint originX = 0;
+    gint originY = 0;
+    gdk_window_get_origin(gtkWindowGdk, &originX, &originY);
+
+    const int x = static_cast<int>(event->x_root) - originX;
+    const int y = static_cast<int>(event->y_root) - originY;
 
     const int width = gtk_widget_get_allocated_width(platform.window);
     const int height = gtk_widget_get_allocated_height(platform.window);
@@ -990,7 +1018,7 @@ void PhotinoX::Native::TryUpdateWindowResizeCursorFromChild(Photino* instance, G
     const char* cursorName = ChromelessResizeCursorName(edge);
     if (!cursorName)
     {
-        gdk_window_set_cursor(gdkWindow, nullptr);
+        ResetToDefaultCursor(gdkWindow);
         return;
     }
 
