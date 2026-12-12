@@ -2,8 +2,10 @@
 #include "Photino.Dialog.h"
 #include "Photino.Application.h"
 #include "Photino.Geometry.h"
-#include "Photino.Linux.State.h"
 #include "Photino.Linux.Debug.h"
+#include "Photino.Linux.Internal.h"
+#include "Photino.Linux.Menu.h"
+#include "Photino.Linux.State.h"
 
 #include <algorithm>
 #include <cassert>
@@ -192,41 +194,6 @@ namespace
         return TRUE;
     }
 
-    int GetResizeEdge(int x, int y, int width, int height, int border)
-    {
-        const bool top = y < border;
-        const bool bottom = y >= height - border;
-        const bool left = x < border;
-        const bool right = x >= width - border;
-
-        if (top && left) return GDK_WINDOW_EDGE_NORTH_WEST;
-        if (top && right) return GDK_WINDOW_EDGE_NORTH_EAST;
-        if (bottom && left) return GDK_WINDOW_EDGE_SOUTH_WEST;
-        if (bottom && right) return GDK_WINDOW_EDGE_SOUTH_EAST;
-        if (top) return GDK_WINDOW_EDGE_NORTH;
-        if (bottom) return GDK_WINDOW_EDGE_SOUTH;
-        if (left) return GDK_WINDOW_EDGE_WEST;
-        if (right) return GDK_WINDOW_EDGE_EAST;
-
-        return -1;
-    }
-
-    const char* GetResizeCursorName(int edge)
-    {
-        switch (edge)
-        {
-        case GDK_WINDOW_EDGE_NORTH: return "n-resize";
-        case GDK_WINDOW_EDGE_SOUTH: return "s-resize";
-        case GDK_WINDOW_EDGE_WEST: return "w-resize";
-        case GDK_WINDOW_EDGE_EAST: return "e-resize";
-        case GDK_WINDOW_EDGE_NORTH_WEST: return "nw-resize";
-        case GDK_WINDOW_EDGE_NORTH_EAST: return "ne-resize";
-        case GDK_WINDOW_EDGE_SOUTH_WEST: return "sw-resize";
-        case GDK_WINDOW_EDGE_SOUTH_EAST: return "se-resize";
-        default: return nullptr;
-        }
-    }
-
     gboolean on_button_press_event(GtkWidget* widget, GdkEventButton* event, gpointer self)
     {
         auto instance = static_cast<Photino*>(self);
@@ -245,7 +212,7 @@ namespace
 
         auto& platform = instance->Platform();
 
-        const int edge = GetResizeEdge(static_cast<int>(event->x), static_cast<int>(event->y), width, height, platform.chromelessSettings.ResizeBorderThickness);
+        const int edge = ChromelessResizeEdge(static_cast<int>(event->x), static_cast<int>(event->y), width, height, platform.chromelessSettings.ResizeBorderThickness);
 
         if (edge < 0)
             return FALSE;
@@ -281,14 +248,14 @@ namespace
 
         auto& platform = instance->Platform();
 
-        const int edge = GetResizeEdge(
+        const int edge = ChromelessResizeEdge(
             static_cast<int>(event->x),
             static_cast<int>(event->y),
             width,
             height,
             platform.chromelessSettings.ResizeBorderThickness);
 
-        const char* cursorName = GetResizeCursorName(edge);
+        const char* cursorName = ChromelessResizeCursorName(edge);
         if (!cursorName)
         {
             gdk_window_set_cursor(gdkWindow, nullptr);
@@ -486,6 +453,11 @@ Photino::Photino(PhotinoInitParams* initParams) : platform_(std::make_unique<Lin
 
     if (!EnsureWebViewAttached())
         std::abort();
+
+    // The menu is installed before the window is shown and before the chromeless handlers are
+    // connected, so the container it may create is already in place when drag regions are first
+    // measured. A window without a menu keeps the web view as the direct child of the window.
+    ApplyMenuForWindow(this);
 
     if (options_.chromeless)
     {

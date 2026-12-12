@@ -364,6 +364,25 @@ void Photino::NavigateToUrl(const PlatformString& url) const
     webkit_web_view_load_uri(WEBKIT_WEB_VIEW(platform_->webview), url.c_str());
 }
 
+bool Photino::CanReloadWebView() const
+{
+    if (!platform_->webview) return false;
+
+    // Content loaded from a string has no URL of its own: WebKitGTK reports about:blank or no
+    // URI at all, and reloading it would replace the page with an empty document. Same rule as
+    // on macOS, whose CanReloadWebView also requires a document with a URL.
+    const gchar* uri = webkit_web_view_get_uri(WEBKIT_WEB_VIEW(platform_->webview));
+
+    return uri && *uri && g_strcmp0(uri, "about:blank") != 0;
+}
+
+void Photino::ReloadWebView() const
+{
+    if (!CanReloadWebView()) return;
+
+    webkit_web_view_reload(WEBKIT_WEB_VIEW(platform_->webview));
+}
+
 static void webview_eval_finished(GObject* object, GAsyncResult* result, gpointer userdata)
 {
     GError* error = nullptr;

@@ -5,6 +5,7 @@
 #include "Photino.Geometry.h"
 #include "Photino.Linux.State.h"
 #include "Photino.Linux.Debug.h"
+#include "Photino.Linux.Internal.h"
 
 #include <gtk/gtk.h>
 
@@ -908,6 +909,98 @@ void Photino::BeginWindowResize(PhotinoWindowEdge) const
 {
     // Linux resize is handled from native GTK edge button events. This generic
     // entry point has no originating GdkEventButton context and remains a no-op.
+}
+
+bool PhotinoX::Native::TryBeginWindowResizeFromChild(Photino* instance, GtkWidget* child, GdkEventButton* event)
+{
+    if (!instance || !child || !event)
+        return false;
+
+    if (event->button != GDK_BUTTON_PRIMARY)
+        return false;
+
+    if (!instance->CanBeginResize())
+        return false;
+
+    LinuxState& platform = instance->Platform();
+    if (!platform.window)
+        return false;
+
+    const int border = (std::max)(0, platform.chromelessSettings.ResizeBorderThickness);
+    if (border <= 0)
+        return false;
+
+    gint x = 0;
+    gint y = 0;
+
+    if (!gtk_widget_translate_coordinates(child, platform.window,
+                                          static_cast<gint>(event->x), static_cast<gint>(event->y),
+                                          &x, &y))
+        return false;
+
+    const int width = gtk_widget_get_allocated_width(platform.window);
+    const int height = gtk_widget_get_allocated_height(platform.window);
+
+    const int edge = ChromelessResizeEdge(x, y, width, height, border);
+    if (edge < 0)
+        return false;
+
+    gtk_window_begin_resize_drag(GTK_WINDOW(platform.window),
+                                 static_cast<GdkWindowEdge>(edge), event->button,
+                                 static_cast<int>(event->x_root),
+                                 static_cast<int>(event->y_root),
+                                 event->time);
+
+    return true;
+}
+
+void PhotinoX::Native::TryUpdateWindowResizeCursorFromChild(Photino* instance, GtkWidget* child, GdkEventMotion* event)
+{
+    if (!instance || !child || !event)
+        return;
+
+    GdkWindow* gdkWindow = gtk_widget_get_window(child);
+    if (!gdkWindow)
+        return;
+
+    if (!instance->CanBeginResize())
+    {
+        gdk_window_set_cursor(gdkWindow, nullptr);
+        return;
+    }
+
+    LinuxState& platform = instance->Platform();
+    if (!platform.window)
+        return;
+
+    gint x = 0;
+    gint y = 0;
+
+    if (!gtk_widget_translate_coordinates(child, platform.window,
+                                          static_cast<gint>(event->x), static_cast<gint>(event->y),
+                                          &x, &y))
+        return;
+
+    const int width = gtk_widget_get_allocated_width(platform.window);
+    const int height = gtk_widget_get_allocated_height(platform.window);
+
+    const int edge = ChromelessResizeEdge(x, y, width, height,
+                                          (std::max)(0, platform.chromelessSettings.ResizeBorderThickness));
+
+    const char* cursorName = ChromelessResizeCursorName(edge);
+    if (!cursorName)
+    {
+        gdk_window_set_cursor(gdkWindow, nullptr);
+        return;
+    }
+
+    GdkDisplay* display = gdk_window_get_display(gdkWindow);
+    GdkCursor* cursor = gdk_cursor_new_from_name(display, cursorName);
+
+    gdk_window_set_cursor(gdkWindow, cursor);
+
+    if (cursor)
+        g_object_unref(cursor);
 }
 
 unsigned int Photino::GetScreenDpi() const

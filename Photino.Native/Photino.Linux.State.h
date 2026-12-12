@@ -4,9 +4,11 @@
 
 #include "Photino.Geometry.h"
 #include "Photino.Enums.h"
+#include "Photino.Menu.Model.h"
 
 #include <gtk/gtk.h>
 
+#include <unordered_map>
 #include <vector>
 
 namespace PhotinoX::Native
@@ -27,6 +29,23 @@ namespace PhotinoX::Native
     {
         GtkWidget* window = nullptr;
         GtkWidget* webview = nullptr;
+
+        // Vertical box that holds the menu bar and the web view. Created on demand, the first
+        // time a menu is installed: windows without a menu keep the web view as a direct child
+        // of the window, exactly as before.
+        GtkWidget* menuContainer = nullptr;
+
+        // Menu installed through PhotinoWindow_SetMenu. Empty means the window shows the
+        // application menu instead.
+        MenuModel menuModel;
+
+        // Live widgets of the menu currently installed: the GtkMenuBar, the accelerator group
+        // added to the window and the role of every commandId, so an activation can tell a
+        // framework role from a plain command without walking the model.
+        GtkWidget* menuBar = nullptr;
+        GtkAccelGroup* accelGroup = nullptr;
+        std::unordered_map<int32_t, PhotinoMenuItemRole> menuRoles;
+
         GdkGeometry hints{};
 
         ChromelessSettings chromelessSettings;
