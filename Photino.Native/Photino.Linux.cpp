@@ -212,7 +212,18 @@ namespace
 
         auto& platform = instance->Platform();
 
-        const int edge = ChromelessResizeEdge(static_cast<int>(event->x), static_cast<int>(event->y), width, height, platform.chromelessSettings.ResizeBorderThickness);
+        // Events can arrive from a child with its own GdkWindow (menu entries), where event->x/y
+        // are local to that window. Root coordinates give real window coordinates.
+        GdkWindow* widgetWindow = gtk_widget_get_window(widget);
+        gint originX = 0;
+        gint originY = 0;
+        if (widgetWindow)
+            gdk_window_get_origin(widgetWindow, &originX, &originY);
+
+        const int pointerX = static_cast<int>(event->x_root) - originX;
+        const int pointerY = static_cast<int>(event->y_root) - originY;
+
+        const int edge = ChromelessResizeEdge(pointerX, pointerY, width, height, platform.chromelessSettings.ResizeBorderThickness);
 
         if (edge < 0)
             return FALSE;
@@ -233,13 +244,18 @@ namespace
         if (!instance || !widget || !event)
             return FALSE;
 
-        auto gdkWindow = gtk_widget_get_window(widget);
+        auto gdkWindow = gdk_event_get_window(reinterpret_cast<GdkEvent*>(event));
         if (!gdkWindow)
             return FALSE;
 
         if (!instance->CanBeginResize())
         {
-            gdk_window_set_cursor(gdkWindow, nullptr);
+            // NULL means "inherit", which keeps the last resize cursor on a toplevel window.
+            GdkDisplay* display = gdk_window_get_display(gdkWindow);
+            GdkCursor* defaultCursor = gdk_cursor_new_from_name(display, "default");
+            gdk_window_set_cursor(gdkWindow, defaultCursor);
+            if (defaultCursor)
+                g_object_unref(defaultCursor);
             return FALSE;
         }
 
@@ -248,9 +264,15 @@ namespace
 
         auto& platform = instance->Platform();
 
+        GdkWindow* widgetWindow = gtk_widget_get_window(widget);
+        gint originX = 0;
+        gint originY = 0;
+        if (widgetWindow)
+            gdk_window_get_origin(widgetWindow, &originX, &originY);
+
         const int edge = ChromelessResizeEdge(
-            static_cast<int>(event->x),
-            static_cast<int>(event->y),
+            static_cast<int>(event->x_root) - originX,
+            static_cast<int>(event->y_root) - originY,
             width,
             height,
             platform.chromelessSettings.ResizeBorderThickness);
@@ -258,7 +280,11 @@ namespace
         const char* cursorName = ChromelessResizeCursorName(edge);
         if (!cursorName)
         {
-            gdk_window_set_cursor(gdkWindow, nullptr);
+            GdkDisplay* display = gdk_window_get_display(gdkWindow);
+            GdkCursor* defaultCursor = gdk_cursor_new_from_name(display, "default");
+            gdk_window_set_cursor(gdkWindow, defaultCursor);
+            if (defaultCursor)
+                g_object_unref(defaultCursor);
             return FALSE;
         }
 
