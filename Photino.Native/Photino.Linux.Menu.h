@@ -36,10 +36,15 @@ namespace PhotinoX::Native
     // window, in which case it is consumed.
     bool HandleMenuCommand(Photino* window, int32_t commandId);
 
-    // Releases the menu bar, the accelerator group and the role lookup of the window. Only the
-    // resources this translation unit owns are touched: the widgets themselves are destroyed by
-    // GTK together with the window.
+    // Drops the menu of a window that stays alive: the menu bar is destroyed, the accelerator
+    // group is detached from the window and its reference released, and the role lookup is
+    // cleared, so the next menu starts from nothing.
     void DestroyWindowMenu(Photino* window) noexcept;
+
+    // Same cleanup for a window that is being destroyed: only the reference taken by
+    // gtk_accel_group_new is released, while the menu bar and its container are left to GTK,
+    // which is already tearing the window down.
+    void ReleaseWindowMenu(Photino* window) noexcept;
 
     // Subscription reported for plain Command items; nullptr removes it.
     void SetMenuItemInvokedCallback(PhotinoMenuItemInvokedCallback callback, void* state);

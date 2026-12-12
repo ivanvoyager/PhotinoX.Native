@@ -229,9 +229,9 @@ namespace PhotinoX::Native
         // call it later through the same method.
         void ReloadWebView() const;
 
-        // False when there is nothing to fetch again, which is the case for content loaded from
-        // a string: reloading such a document has no URL to go back to and would leave a blank
-        // page, so the menu greys the Reload item out instead of doing that.
+        // False when the document has no URL to fetch again, which is the case for content loaded
+        // from a string: reloading such a document would leave a blank page. The Reload role asks
+        // before reloading; greying the item out by this state belongs to stage 5.
         bool CanReloadWebView() const;
 #elif defined(__APPLE__)
         void* GetNSWindow() const noexcept;

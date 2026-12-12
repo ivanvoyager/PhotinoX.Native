@@ -43,6 +43,8 @@ All files follow the standard NuGet `runtimes/<rid>/native/` layout.
 
 Linux native artifacts are built against the Ubuntu 22.04 / glibc 2.35 baseline to avoid newer glibc symbols such as `GLIBC_2.38`. This keeps packaged `linux-x64` and `linux-arm64` binaries compatible with Ubuntu 22.04-based distributions while allowing them to run on newer systems with compatible GTK/WebKitGTK runtime libraries.
 
+Linux window menus are drawn as a `GtkMenuBar` inside the window, above the web view. Two consequences for chromeless windows: the menu bar is not a drag handle (dragging works only inside the configured drag regions, which are measured against the web view, so they start below the menu bar), and the window's top few pixels stay a resize border, forwarded from the menu bar so the top edge remains resizable.
+
 macOS native artifacts are built against the macOS 12 Monterey baseline (`MACOSX_DEPLOYMENT_TARGET` in the Makefile, the minimum macOS supported by .NET 9 and .NET 10). This keeps packaged `osx-x64` and `osx-arm64` binaries loadable on macOS 12 and newer.
 
 ## Core (ecosystem)
