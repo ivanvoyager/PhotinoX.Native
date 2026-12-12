@@ -911,24 +911,6 @@ void Photino::BeginWindowResize(PhotinoWindowEdge) const
     // entry point has no originating GdkEventButton context and remains a no-op.
 }
 
-namespace
-{
-    // A NULL cursor means "inherit from the parent window", which leaves the previous resize
-    // cursor in place on a toplevel. Reset with the explicit default cursor instead.
-    void ResetToDefaultCursor(GdkWindow* gdkWindow)
-    {
-        if (!gdkWindow)
-            return;
-
-        GdkDisplay* display = gdk_window_get_display(gdkWindow);
-        GdkCursor* cursor = gdk_cursor_new_from_name(display, "default");
-        gdk_window_set_cursor(gdkWindow, cursor);
-
-        if (cursor)
-            g_object_unref(cursor);
-    }
-}
-
 bool PhotinoX::Native::TryBeginWindowResizeFromChild(Photino* instance, GtkWidget* child, GdkEventButton* event)
 {
     if (!instance || !child || !event)
@@ -948,18 +930,10 @@ bool PhotinoX::Native::TryBeginWindowResizeFromChild(Photino* instance, GtkWidge
     if (border <= 0)
         return false;
 
-    // Children such as menu entries have their own GdkWindow, so event->x/y are local to that
-    // window. Root coordinates minus the window origin give real window coordinates.
-    GdkWindow* gtkWindowGdk = gtk_widget_get_window(platform.window);
-    if (!gtkWindowGdk)
+    int x = 0;
+    int y = 0;
+    if (!WindowPointerPosition(platform.window, event->x_root, event->y_root, x, y))
         return false;
-
-    gint originX = 0;
-    gint originY = 0;
-    gdk_window_get_origin(gtkWindowGdk, &originX, &originY);
-
-    const int x = static_cast<int>(event->x_root) - originX;
-    const int y = static_cast<int>(event->y_root) - originY;
 
     const int width = gtk_widget_get_allocated_width(platform.window);
     const int height = gtk_widget_get_allocated_height(platform.window);
@@ -990,7 +964,7 @@ void PhotinoX::Native::TryUpdateWindowResizeCursorFromChild(Photino* instance, G
 
     if (!instance->CanBeginResize())
     {
-        ResetToDefaultCursor(gdkWindow);
+        SetPointerCursor(gdkWindow, nullptr);
         return;
     }
 
@@ -998,37 +972,17 @@ void PhotinoX::Native::TryUpdateWindowResizeCursorFromChild(Photino* instance, G
     if (!platform.window)
         return;
 
-    GdkWindow* gtkWindowGdk = gtk_widget_get_window(platform.window);
-    if (!gtkWindowGdk)
+    int x = 0;
+    int y = 0;
+    if (!WindowPointerPosition(platform.window, event->x_root, event->y_root, x, y))
         return;
 
-    gint originX = 0;
-    gint originY = 0;
-    gdk_window_get_origin(gtkWindowGdk, &originX, &originY);
-
-    const int x = static_cast<int>(event->x_root) - originX;
-    const int y = static_cast<int>(event->y_root) - originY;
-
-    const int width = gtk_widget_get_allocated_width(platform.window);
-    const int height = gtk_widget_get_allocated_height(platform.window);
-
-    const int edge = ChromelessResizeEdge(x, y, width, height,
+    const int edge = ChromelessResizeEdge(x, y,
+                                          gtk_widget_get_allocated_width(platform.window),
+                                          gtk_widget_get_allocated_height(platform.window),
                                           (std::max)(0, platform.chromelessSettings.ResizeBorderThickness));
 
-    const char* cursorName = ChromelessResizeCursorName(edge);
-    if (!cursorName)
-    {
-        ResetToDefaultCursor(gdkWindow);
-        return;
-    }
-
-    GdkDisplay* display = gdk_window_get_display(gdkWindow);
-    GdkCursor* cursor = gdk_cursor_new_from_name(display, cursorName);
-
-    gdk_window_set_cursor(gdkWindow, cursor);
-
-    if (cursor)
-        g_object_unref(cursor);
+    SetPointerCursor(gdkWindow, ChromelessResizeCursorName(edge));
 }
 
 unsigned int Photino::GetScreenDpi() const
@@ -1312,9 +1266,8 @@ void Photino::SetResizable(bool resizable)
 
     if (!resizable)
     {
-        auto gdkWindow = gtk_widget_get_window(platform_->window);
-        if (gdkWindow)
-            gdk_window_set_cursor(gdkWindow, nullptr);
+        // A resize cursor may still be on the window from hovering the border before this call.
+        SetPointerCursor(gtk_widget_get_window(platform_->window), nullptr);
     }
 }
 

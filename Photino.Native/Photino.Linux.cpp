@@ -207,23 +207,16 @@ namespace
         if (!instance->CanBeginResize())
             return FALSE;
 
-        const int width = gtk_widget_get_allocated_width(widget);
-        const int height = gtk_widget_get_allocated_height(widget);
-
         auto& platform = instance->Platform();
 
-        // Events can arrive from a child with its own GdkWindow (menu entries), where event->x/y
-        // are local to that window. Root coordinates give real window coordinates.
-        GdkWindow* widgetWindow = gtk_widget_get_window(widget);
-        gint originX = 0;
-        gint originY = 0;
-        if (widgetWindow)
-            gdk_window_get_origin(widgetWindow, &originX, &originY);
+        int pointerX = 0;
+        int pointerY = 0;
+        if (!WindowPointerPosition(widget, event->x_root, event->y_root, pointerX, pointerY))
+            return FALSE;
 
-        const int pointerX = static_cast<int>(event->x_root) - originX;
-        const int pointerY = static_cast<int>(event->y_root) - originY;
-
-        const int edge = ChromelessResizeEdge(pointerX, pointerY, width, height, platform.chromelessSettings.ResizeBorderThickness);
+        const int edge = ChromelessResizeEdge(pointerX, pointerY,
+            gtk_widget_get_allocated_width(widget), gtk_widget_get_allocated_height(widget),
+            platform.chromelessSettings.ResizeBorderThickness);
 
         if (edge < 0)
             return FALSE;
@@ -250,51 +243,22 @@ namespace
 
         if (!instance->CanBeginResize())
         {
-            // NULL means "inherit", which keeps the last resize cursor on a toplevel window.
-            GdkDisplay* display = gdk_window_get_display(gdkWindow);
-            GdkCursor* defaultCursor = gdk_cursor_new_from_name(display, "default");
-            gdk_window_set_cursor(gdkWindow, defaultCursor);
-            if (defaultCursor)
-                g_object_unref(defaultCursor);
+            SetPointerCursor(gdkWindow, nullptr);
             return FALSE;
         }
-
-        const int width = gtk_widget_get_allocated_width(widget);
-        const int height = gtk_widget_get_allocated_height(widget);
 
         auto& platform = instance->Platform();
 
-        GdkWindow* widgetWindow = gtk_widget_get_window(widget);
-        gint originX = 0;
-        gint originY = 0;
-        if (widgetWindow)
-            gdk_window_get_origin(widgetWindow, &originX, &originY);
+        int pointerX = 0;
+        int pointerY = 0;
+        if (!WindowPointerPosition(widget, event->x_root, event->y_root, pointerX, pointerY))
+            return FALSE;
 
-        const int edge = ChromelessResizeEdge(
-            static_cast<int>(event->x_root) - originX,
-            static_cast<int>(event->y_root) - originY,
-            width,
-            height,
+        const int edge = ChromelessResizeEdge(pointerX, pointerY,
+            gtk_widget_get_allocated_width(widget), gtk_widget_get_allocated_height(widget),
             platform.chromelessSettings.ResizeBorderThickness);
 
-        const char* cursorName = ChromelessResizeCursorName(edge);
-        if (!cursorName)
-        {
-            GdkDisplay* display = gdk_window_get_display(gdkWindow);
-            GdkCursor* defaultCursor = gdk_cursor_new_from_name(display, "default");
-            gdk_window_set_cursor(gdkWindow, defaultCursor);
-            if (defaultCursor)
-                g_object_unref(defaultCursor);
-            return FALSE;
-        }
-
-        auto display = gdk_window_get_display(gdkWindow);
-        auto cursor = gdk_cursor_new_from_name(display, cursorName);
-
-        gdk_window_set_cursor(gdkWindow, cursor);
-
-        if (cursor)
-            g_object_unref(cursor);
+        SetPointerCursor(gdkWindow, ChromelessResizeCursorName(edge));
 
         return FALSE;
     }
@@ -304,9 +268,7 @@ namespace
         if (!widget)
             return FALSE;
 
-        auto gdkWindow = gtk_widget_get_window(widget);
-        if (gdkWindow)
-            gdk_window_set_cursor(gdkWindow, nullptr);
+        SetPointerCursor(gtk_widget_get_window(widget), nullptr);
 
         return FALSE;
     }
