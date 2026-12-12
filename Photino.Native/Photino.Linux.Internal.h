@@ -74,6 +74,45 @@ namespace PhotinoX::Native
         }
     }
 
+    // Pointer position in window coordinates. A child such as a menu entry has its own GdkWindow,
+    // so event->x/y are local to that window, while root coordinates are absolute.
+    inline bool WindowPointerPosition(GtkWidget* window, double rootX, double rootY,
+                                      int& x, int& y) noexcept
+    {
+        if (!window)
+            return false;
+
+        GdkWindow* gdkWindow = gtk_widget_get_window(window);
+        if (!gdkWindow)
+            return false;
+
+        gint originX = 0;
+        gint originY = 0;
+        gdk_window_get_origin(gdkWindow, &originX, &originY);
+
+        x = static_cast<int>(rootX) - originX;
+        y = static_cast<int>(rootY) - originY;
+
+        return true;
+    }
+
+    // Cursor for the GdkWindow an event came through. A missing name means the ordinary arrow:
+    // GDK reads a NULL cursor as "inherit", and a toplevel has nothing to inherit from, so the
+    // previous resize cursor would stay in place there.
+    inline void SetPointerCursor(GdkWindow* gdkWindow, const char* cursorName) noexcept
+    {
+        if (!gdkWindow)
+            return;
+
+        GdkCursor* cursor = gdk_cursor_new_from_name(gdk_window_get_display(gdkWindow),
+                                                     cursorName ? cursorName : "default");
+        if (!cursor)
+            return;
+
+        gdk_window_set_cursor(gdkWindow, cursor);
+        g_object_unref(cursor);
+    }
+
     // Chromeless resize hit-testing for widgets stacked above the web view. The window-level
     // handlers never see a press that a child consumes, so the menu bar asks the same code
     // whether the press belongs to the resize border and only then takes the press over.
