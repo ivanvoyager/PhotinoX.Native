@@ -383,6 +383,26 @@ void Photino::ReloadWebView() const
     webkit_web_view_reload(WEBKIT_WEB_VIEW(platform_->webview));
 }
 
+bool Photino::CanOpenDevTools() const
+{
+    // Dev tools can be switched off at runtime and a window without a web view has no inspector;
+    // both leave the role with nothing to do.
+    return options_.devToolsEnabled && platform_->webview != nullptr;
+}
+
+void Photino::OpenDevTools() const
+{
+    // WebKitGTK could also close the inspector, but the role is shared with Windows, where
+    // WebView2 has no API for that, so it only opens. A second activation brings the inspector
+    // that is already open to the front.
+    if (!CanOpenDevTools()) return;
+
+    WebKitWebInspector* const inspector = webkit_web_view_get_inspector(WEBKIT_WEB_VIEW(platform_->webview));
+    if (!inspector) return;
+
+    webkit_web_inspector_show(inspector);
+}
+
 static void webview_eval_finished(GObject* object, GAsyncResult* result, gpointer userdata)
 {
     GError* error = nullptr;

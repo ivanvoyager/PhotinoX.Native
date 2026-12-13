@@ -2,6 +2,7 @@
 
 #import <Cocoa/Cocoa.h>
 
+#include "Photino.Application.h"
 #include "Photino.Application.Mac.h"
 #include "Photino.Application.Mac.Menu.h"
 #include "Photino.Mac.State.h"
@@ -55,20 +56,6 @@ using namespace PhotinoX::Native;
 
 namespace
 {
-    // Subscription installed through PhotinoApplication_SetMenuItemInvokedCallback.
-    // Main thread only: written from the export, read from PhotinoMenuItemDispatcher.
-    struct MenuInvokedCallbackState final
-    {
-        PhotinoMenuItemInvokedCallback callback = nullptr;
-        void* state = nullptr;
-    };
-
-    MenuInvokedCallbackState& MenuInvokedCallback()
-    {
-        static MenuInvokedCallbackState value;
-        return value;
-    }
-
     // Per-item state of the model-driven menu: NSMenuItem.tag carries the commandId, so
     // everything else the dispatcher needs is looked up by it.
     struct CustomMenuItemInfo final
@@ -114,11 +101,12 @@ namespace
         return;
     }
 
-    MenuInvokedCallbackState& subscription = MenuInvokedCallback();
+    const PhotinoMenuItemInvokedCallbackState subscription =
+        PhotinoApplication::Instance().MenuItemInvokedCallback();
     if (!subscription.callback)
         return;
 
-    subscription.callback(subscription.state, nullptr, static_cast<int32_t>(sender.tag));
+    subscription.callback(static_cast<int32_t>(sender.tag), nullptr, subscription.state);
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem*)item
@@ -415,18 +403,9 @@ namespace
 
         NSString* const title = text;
 
-        NSString* keyEquivalent = ShortcutKeyEquivalent(item.ShortcutKey);
-        PhotinoMenuShortcutModifiers modifiers = item.ShortcutModifiers;
-
-        if (!item.ShortcutKey || *item.ShortcutKey == '\0')
-        {
-            const PhotinoMenuRoleShortcut roleShortcut = DefaultRoleShortcut(item.Role);
-            if (roleShortcut.Key)
-            {
-                keyEquivalent = ShortcutKeyEquivalent(roleShortcut.Key);
-                modifiers = roleShortcut.Modifiers;
-            }
-        }
+        const PhotinoMenuRoleShortcut effective = EffectiveShortcut(item);
+        NSString* const keyEquivalent = ShortcutKeyEquivalent(effective.Key);
+        const PhotinoMenuShortcutModifiers modifiers = effective.Modifiers;
 
         SEL action = nil;
         id target = nil;
@@ -437,10 +416,9 @@ namespace
             action = @selector(handleMenuItem:);
             target = MenuItemDispatcher();
 
-            // ToggleDevTools has no macOS implementation in v1: WKWebView cannot open the
-            // Web Inspector programmatically, so the item is created disabled instead of
-            // pretending to work.
-            if (item.Role == PhotinoMenuItemRole::ToggleDevTools)
+            // OpenDevTools has no macOS implementation: WKWebView cannot open the Web Inspector
+            // programmatically, so the item is created disabled instead of pretending to work.
+            if (item.Role == PhotinoMenuItemRole::OpenDevTools)
                 enabled = false;
         }
         else
@@ -731,11 +709,6 @@ void PhotinoX::Native::ResetDefaultApplicationMenuState()
     SetAboutPanelApplicationName(nil);
 }
 
-void PhotinoX::Native::SetMenuItemInvokedCallback(PhotinoMenuItemInvokedCallback callback, void* state)
-{
-    MenuInvokedCallback().callback = callback;
-    MenuInvokedCallback().state = state;
-}
 
 namespace
 {
@@ -823,7 +796,7 @@ namespace
                 break;
 
             default:
-                // ToggleDevTools is created disabled on macOS: WKWebView cannot open the Web
+                // OpenDevTools is created disabled on macOS: WKWebView cannot open the Web
                 // Inspector programmatically, so this branch is unreachable by design.
                 break;
         }

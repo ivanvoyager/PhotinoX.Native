@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Photino.Export.h"
 #include "Photino.Strings.h"
 
 #include <cstddef>
@@ -19,7 +18,7 @@ namespace PhotinoX::Native
     {
         Command = 0,
         Separator = 1,
-        Submenu = 2,
+        Submenu = 2
     };
 
     // What a menu item does.
@@ -50,17 +49,18 @@ namespace PhotinoX::Native
         ToggleFullScreen = 16,
 
         // No AppKit selector exists for these, the framework executes them itself.
-        // ToggleDevTools is not supported on macOS in v1: WKWebView cannot open the
-        // Web Inspector programmatically, so the item is created disabled there.
+        // OpenDevTools opens the platform developer tools and never closes them: WebView2 has no
+        // API for that, and a role must not promise what the platform cannot do. macOS cannot
+        // open the Web Inspector programmatically at all, so the item is created disabled there.
         Reload = 17,
-        ToggleDevTools = 18,
+        OpenDevTools = 18,
         ZoomIn = 19,
         ZoomOut = 20,
         ResetZoom = 21,
 
         AppMenu = 100,
         WindowMenu = 101,
-        HelpMenu = 102,
+        HelpMenu = 102
     };
 
     // Primary is Command on macOS and Control on Windows/Linux.
@@ -71,7 +71,7 @@ namespace PhotinoX::Native
         Alt = 1 << 1,
         Shift = 1 << 2,
         Meta = 1 << 3,
-        Primary = 1 << 4,
+        Primary = 1 << 4
     };
 
     constexpr PhotinoMenuShortcutModifiers operator|(PhotinoMenuShortcutModifiers left,
@@ -108,26 +108,22 @@ namespace PhotinoX::Native
     {
         switch (role)
         {
-            case PhotinoMenuItemRole::Quit:
-                return {"q", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::Undo:
-                return {"z", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::Redo:
-                return {"z", PhotinoMenuShortcutModifiers::Primary | PhotinoMenuShortcutModifiers::Shift};
-            case PhotinoMenuItemRole::Cut:
-                return {"x", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::Copy:
-                return {"c", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::Paste:
-                return {"v", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::SelectAll:
-                return {"a", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::CloseWindow:
-                return {"w", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::Reload:
-                return {"r", PhotinoMenuShortcutModifiers::Primary};
-            case PhotinoMenuItemRole::ToggleDevTools:
+            case PhotinoMenuItemRole::Quit:             return {"q", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::Undo:             return {"z", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::Redo:             return {"z", PhotinoMenuShortcutModifiers::Primary | PhotinoMenuShortcutModifiers::Shift};
+            case PhotinoMenuItemRole::Cut:              return {"x", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::Copy:             return {"c", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::Paste:            return {"v", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::SelectAll:        return {"a", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::CloseWindow:      return {"w", PhotinoMenuShortcutModifiers::Primary};
+            case PhotinoMenuItemRole::Reload:           return {"r", PhotinoMenuShortcutModifiers::Primary};
+            // The browser combination: ⌘⌥I on macOS, Ctrl+Shift+I on Windows and Linux.
+            case PhotinoMenuItemRole::OpenDevTools:
+#if defined(__APPLE__)
                 return {"i", PhotinoMenuShortcutModifiers::Primary | PhotinoMenuShortcutModifiers::Alt};
+#else
+                return {"i", PhotinoMenuShortcutModifiers::Primary | PhotinoMenuShortcutModifiers::Shift};
+#endif
             default:
                 return {};
         }
@@ -139,7 +135,7 @@ namespace PhotinoX::Native
     constexpr bool IsFrameworkRole(PhotinoMenuItemRole role) noexcept
     {
         return role == PhotinoMenuItemRole::Reload
-            || role == PhotinoMenuItemRole::ToggleDevTools
+            || role == PhotinoMenuItemRole::OpenDevTools
             || role == PhotinoMenuItemRole::ZoomIn
             || role == PhotinoMenuItemRole::ZoomOut
             || role == PhotinoMenuItemRole::ResetZoom;
@@ -159,48 +155,46 @@ namespace PhotinoX::Native
         int32_t Size;                                   // #1  offset 0, must be set on every node
         int32_t AbiVersion;                             // #2  offset 4
         int32_t CommandId;                              // #3  offset 8, 1..65535, 0 only for Separator
-        Utf8String Id;                                  // #4  offset 16, required and unique except Separator
-        Utf8String Text;                                // #5  offset 24, required for every item except Separator
-        PhotinoMenuItemType Type;                       // #6  offset 32
-        PhotinoMenuItemRole Role;                       // #7  offset 36
-        bool Enabled;                                   // #8  offset 40, one byte (UnmanagedType.I1); ignored for AppKit roles
-        bool Checked;                                   // #9  offset 41, one byte (UnmanagedType.I1); the system may overwrite it for AppKit roles
-        PhotinoMenuShortcutModifiers ShortcutModifiers; // #10 offset 44
-        Utf8String ShortcutKey;                         // #11 offset 48, null means no shortcut
-        int32_t ParentIndex;                            // #12 offset 56, -1 for the top level
+        int32_t ParentIndex;                            // #4  offset 12, -1 for the top level
+        Utf8String Id;                                  // #5  offset 16, required and unique except Separator
+        Utf8String Text;                                // #6  offset 24, required for every item except Separator
+        Utf8String ShortcutKey;                         // #7  offset 32, null means no shortcut
+        PhotinoMenuShortcutModifiers ShortcutModifiers; // #8  offset 40, None, Control, Alt, Shift, Meta, Primary
+        PhotinoMenuItemType Type;                       // #9  offset 44, Command = 0, Separator = 1, Submenu = 2
+        PhotinoMenuItemRole Role;                       // #10 offset 48, None, About, Quit, Hide, ...
+        bool Enabled;                                   // #11 offset 52, one byte; ignored for AppKit roles
+        bool Checked;                                   // #12 offset 53, one byte; the system may overwrite it for AppKit roles
     };
 
+    // Fields are grouped by alignment and meaning: header, tree link, strings, behaviour, flags.
+    // Three pointers, seven 32-bit fields and two bytes fill 54 bytes, so only the two trailing
+    // padding bytes of the 8-byte array stride stay empty and two more 1-byte flags fit for free.
     static_assert(std::is_standard_layout_v<PhotinoMenuItemInitParams>,
                   "PhotinoMenuItemInitParams must remain standard-layout for managed/native interop.");
     static_assert(offsetof(PhotinoMenuItemInitParams, CommandId) == 8, "PhotinoMenuItemInitParams.CommandId offset changed.");
+    static_assert(offsetof(PhotinoMenuItemInitParams, ParentIndex) == 12, "PhotinoMenuItemInitParams.ParentIndex offset changed.");
     static_assert(offsetof(PhotinoMenuItemInitParams, Id) == 16, "PhotinoMenuItemInitParams.Id offset changed.");
     static_assert(offsetof(PhotinoMenuItemInitParams, Text) == 24, "PhotinoMenuItemInitParams.Text offset changed.");
-    static_assert(offsetof(PhotinoMenuItemInitParams, Type) == 32, "PhotinoMenuItemInitParams.Type offset changed.");
-    static_assert(offsetof(PhotinoMenuItemInitParams, Role) == 36, "PhotinoMenuItemInitParams.Role offset changed.");
-    static_assert(offsetof(PhotinoMenuItemInitParams, Enabled) == 40, "PhotinoMenuItemInitParams.Enabled offset changed.");
-    static_assert(offsetof(PhotinoMenuItemInitParams, ShortcutModifiers) == 44, "PhotinoMenuItemInitParams.ShortcutModifiers offset changed.");
-    static_assert(offsetof(PhotinoMenuItemInitParams, ShortcutKey) == 48, "PhotinoMenuItemInitParams.ShortcutKey offset changed.");
-    static_assert(offsetof(PhotinoMenuItemInitParams, ParentIndex) == 56, "PhotinoMenuItemInitParams.ParentIndex offset changed.");
-    static_assert(sizeof(PhotinoMenuItemInitParams) == 64,
+    static_assert(offsetof(PhotinoMenuItemInitParams, ShortcutKey) == 32, "PhotinoMenuItemInitParams.ShortcutKey offset changed.");
+    static_assert(offsetof(PhotinoMenuItemInitParams, ShortcutModifiers) == 40, "PhotinoMenuItemInitParams.ShortcutModifiers offset changed.");
+    static_assert(offsetof(PhotinoMenuItemInitParams, Type) == 44, "PhotinoMenuItemInitParams.Type offset changed.");
+    static_assert(offsetof(PhotinoMenuItemInitParams, Role) == 48, "PhotinoMenuItemInitParams.Role offset changed.");
+    static_assert(offsetof(PhotinoMenuItemInitParams, Enabled) == 52, "PhotinoMenuItemInitParams.Enabled offset changed.");
+    static_assert(offsetof(PhotinoMenuItemInitParams, Checked) == 53, "PhotinoMenuItemInitParams.Checked offset changed.");
+    static_assert(sizeof(PhotinoMenuItemInitParams) == 56,
                   "PhotinoMenuItemInitParams size changed. Update the managed ABI layout and size validation.");
 
-    // windowState is the window whose menu produced the command, nullptr for a main menu command.
-    using PhotinoMenuItemInvokedCallback = void (*)(void* callbackState, void* windowState, int32_t commandId);
+    // Roles Windows and Linux cannot execute. Editing roles have no command on either backend:
+    // WebView2 handles editing through its own browser accelerators and there is no API to run
+    // "Copy" on the focused document; on Linux the role could go through
+    // webkit_web_view_execute_editing_command, but the menu does not track the document state yet.
+    // Hide/HideOthers/ShowAll/BringAllToFront are macOS concepts. Such items are created greyed out
+    // instead of silently doing nothing when clicked. macOS keeps its own rules: there the editing
+    // roles go through the responder chain, and OpenDevTools is created disabled separately,
+    // because WKWebView cannot open the Web Inspector programmatically.
+    bool IsRoleUnsupported(PhotinoMenuItemRole role) noexcept;
 
+    // Shortcut of a menu item as the backends see it: an explicit shortcut wins, otherwise the
+    // conventional shortcut of the role, so a role means the same accelerator on every platform.
+    PhotinoMenuRoleShortcut EffectiveShortcut(const PhotinoMenuItemInitParams& item) noexcept;
 } // namespace PhotinoX::Native
-
-extern "C"
-{
-    // Both return false when the tree is rejected: the menu already on screen stays unchanged.
-    // items == nullptr with count == 0 removes the application/window menu.
-    //
-    // count is the length of the items array. The callee trusts it: a value larger than the
-    // real array is undefined behaviour, a smaller one silently drops part of the tree. This
-    // is the one place where correctness depends entirely on the calling wrapper. items is
-    // ignored when count is 0.
-    PHOTINO_EXPORT bool PhotinoApplication_SetMainMenu(const PhotinoX::Native::PhotinoMenuItemInitParams* items, int32_t count);
-    PHOTINO_EXPORT bool PhotinoWindow_SetMenu(PhotinoX::Native::Photino* window, const PhotinoX::Native::PhotinoMenuItemInitParams* items, int32_t count);
-
-    // callback == nullptr removes the subscription.
-    PHOTINO_EXPORT void PhotinoApplication_SetMenuItemInvokedCallback(PhotinoX::Native::PhotinoMenuItemInvokedCallback callback, void* state);
-}

@@ -1473,6 +1473,27 @@ void Photino::ReloadWebView() const
     assert(SUCCEEDED(hr));
 }
 
+bool Photino::CanOpenDevTools() const
+{
+    // Dev tools can be switched off at runtime, and a window whose WebView2 never attached has no
+    // browser to open them in; both leave the role with nothing to do.
+    return options_.devToolsEnabled && platform_->webViewWindow != nullptr;
+}
+
+void Photino::OpenDevTools() const
+{
+    // WebView2 has no way to close the DevTools window, so the role only opens: a second
+    // activation brings the window that is already open to the front. Closing it through Win32
+    // was considered and rejected — WebView2 shares one browser process between windows that pass
+    // the same user data folder (WebView2EnvironmentCache), so a DevTools window found by process
+    // id cannot be attributed to this web view.
+    if (!CanOpenDevTools())
+        return;
+
+    const HRESULT hr = platform_->webViewWindow->OpenDevToolsWindow();
+    assert(SUCCEEDED(hr));
+}
+
 void Photino::CloseWebView()
 {
     if (platform_->webViewWindow != nullptr)

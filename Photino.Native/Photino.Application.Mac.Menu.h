@@ -5,6 +5,7 @@
 // Mac-only internal header: it is intentionally not exposed through Photino.h,
 // because none of this is part of the public native API or of the ABI.
 
+#include "Photino.Callbacks.h"
 #include "Photino.Menu.h"
 #include "Photino.Menu.Model.h"
 
@@ -37,7 +38,4 @@ namespace PhotinoX::Native
     // the application menu, otherwise the default menu. nullptr means "no key window" and
     // is used when the application menu changes while no window owns the menu bar.
     void ApplyMenuForWindow(Photino* window);
-
-    // Subscription reported by the menu item dispatcher; nullptr removes it.
-    void SetMenuItemInvokedCallback(PhotinoMenuItemInvokedCallback callback, void* state);
 }

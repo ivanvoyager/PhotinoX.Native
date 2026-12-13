@@ -279,6 +279,19 @@ void Photino::ReloadWebView() const
     [platform_->webView reload];
 }
 
+bool Photino::CanOpenDevTools() const
+{
+    // WKWebView has no public API to open the Web Inspector, so the menu backend creates the
+    // OpenDevTools item disabled and the role never reaches OpenDevTools().
+    return false;
+}
+
+void Photino::OpenDevTools() const
+{
+    // Unreachable by design: CanOpenDevTools() is false, so the item is created disabled.
+    assert(false);
+}
+
 void Photino::GetDevToolsEnabled(bool* enabled) const
 {
     assert(enabled);

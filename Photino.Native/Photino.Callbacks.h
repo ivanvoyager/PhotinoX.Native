@@ -4,6 +4,8 @@
 #include "Photino.Geometry.h"
 #include "Photino.Strings.h"
 
+#include <cstdint>
+
 namespace PhotinoX::Native
 {
     using VoidStateCallback = void (*)(void* state);
@@ -50,4 +52,10 @@ namespace PhotinoX::Native
     using NotificationDismissedCallback = void (*)(int notificationId, PhotinoNotificationDismissalReason reason, void* notificationState, void* state);
     using NotificationFailedCallback = void (*)(int notificationId, void* notificationState, void* state);
 
+    // Same order as the notification callbacks: what happened, where it happened, who is
+    // subscribed. commandId names the item, windowState is the window that reported it
+    // (nullptr for the application menu), state is the context the caller passed to
+    // PhotinoApplication_SetMenuItemInvokedCallback (Exports.Menu.cpp) and is always last:
+    // the export stores it as is and returns it unchanged on every invocation.
+    using PhotinoMenuItemInvokedCallback = void (*)(int32_t commandId, void* windowState, void* state);
 }

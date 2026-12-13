@@ -21,47 +21,6 @@ using namespace PhotinoX::Native;
 
 namespace
 {
-    // Subscription installed through PhotinoApplication_SetMenuItemInvokedCallback.
-    // Main thread only: written from the export, read from HandleMenuCommand.
-    struct MenuInvokedCallbackState final
-    {
-        PhotinoMenuItemInvokedCallback callback = nullptr;
-        void* state = nullptr;
-    };
-
-    MenuInvokedCallbackState& MenuInvokedCallback()
-    {
-        static MenuInvokedCallbackState value;
-        return value;
-    }
-
-    // Roles GTK cannot execute in v1. Editing roles could go through
-    // webkit_web_view_execute_editing_command, but the menu does not track document state yet,
-    // so — exactly like on Windows — they are created greyed out instead of silently doing
-    // nothing. Hide/HideOthers/ShowAll/BringAllToFront are macOS concepts and ToggleDevTools is
-    // not implemented on any backend.
-    bool IsRoleUnsupportedOnLinux(PhotinoMenuItemRole role) noexcept
-    {
-        switch (role)
-        {
-            case PhotinoMenuItemRole::Undo:
-            case PhotinoMenuItemRole::Redo:
-            case PhotinoMenuItemRole::Cut:
-            case PhotinoMenuItemRole::Copy:
-            case PhotinoMenuItemRole::Paste:
-            case PhotinoMenuItemRole::Delete:
-            case PhotinoMenuItemRole::SelectAll:
-            case PhotinoMenuItemRole::Hide:
-            case PhotinoMenuItemRole::HideOthers:
-            case PhotinoMenuItemRole::ShowAll:
-            case PhotinoMenuItemRole::BringAllToFront:
-            case PhotinoMenuItemRole::ToggleDevTools:// TODO
-                return true;
-            default:
-                return false;
-        }
-    }
-
     struct ActivationContext final
     {
         Photino* window = nullptr;
@@ -201,29 +160,13 @@ namespace
         return result;
     }
 
-    PhotinoMenuShortcutModifiers EffectiveShortcutModifiers(const PhotinoMenuItemInitParams& item) noexcept
-    {
-        if (item.ShortcutKey && *item.ShortcutKey)
-            return item.ShortcutModifiers;
-
-        return DefaultRoleShortcut(item.Role).Modifiers;
-    }
-
-    const char* EffectiveShortcutKey(const PhotinoMenuItemInitParams& item) noexcept
-    {
-        if (item.ShortcutKey && *item.ShortcutKey)
-            return item.ShortcutKey;
-
-        return DefaultRoleShortcut(item.Role).Key;
-    }
-
     // ---- building ----------------------------------------------------------------
 
     using UsedAccelerators = std::set<std::pair<guint, guint>>;
 
     void ApplyItemState(GtkWidget* widget, const PhotinoMenuItemInitParams& item) noexcept
     {
-        if (!item.Enabled || IsRoleUnsupportedOnLinux(item.Role))
+        if (!item.Enabled || IsRoleUnsupported(item.Role))
             gtk_widget_set_sensitive(widget, FALSE);
     }
 
@@ -255,7 +198,8 @@ namespace
         if (!accelGroup)
             return;
 
-        const char* key = EffectiveShortcutKey(item);
+        const PhotinoMenuRoleShortcut effective = EffectiveShortcut(item);
+        const char* key = effective.Key;
         if (!key || *key == '\0')
             return;
 
@@ -263,7 +207,7 @@ namespace
         if (!keyval)
             return;
 
-        const guint modifiers = ShortcutModifiers(EffectiveShortcutModifiers(item));
+        const guint modifiers = ShortcutModifiers(effective.Modifiers);
 
         // GTK complains about a second widget bound to the same combination, and the model does
         // not forbid duplicates: keep the first one, the same way an accelerator table would.
@@ -523,6 +467,10 @@ namespace
                 window.ReloadWebView();
                 break;
 
+            case PhotinoMenuItemRole::OpenDevTools:
+                window.OpenDevTools();
+                break;
+
             case PhotinoMenuItemRole::ZoomIn:
             {
                 int zoom = 100;
@@ -545,17 +493,12 @@ namespace
 
             default:
                 // Every other role is either a plain command or created greyed out by
-                // IsRoleUnsupportedOnLinux, so it never reaches this function.
+                // IsRoleUnsupported, so it never reaches this function.
                 break;
         }
     }
 }
 
-void PhotinoX::Native::SetMenuItemInvokedCallback(PhotinoMenuItemInvokedCallback callback, void* state)
-{
-    MenuInvokedCallback().callback = callback;
-    MenuInvokedCallback().state = state;
-}
 
 bool PhotinoX::Native::SetApplicationMenu(const PhotinoMenuItemInitParams* items, int32_t count)
 {
@@ -674,9 +617,10 @@ bool PhotinoX::Native::HandleMenuCommand(Photino* window, int32_t commandId)
         return true;
     }
 
-    const MenuInvokedCallbackState& subscription = MenuInvokedCallback();
+    const PhotinoMenuItemInvokedCallbackState subscription =
+        PhotinoApplication::Instance().MenuItemInvokedCallback();
     if (subscription.callback)
-        subscription.callback(subscription.state, window->CallbackState(), commandId);
+        subscription.callback(commandId, window->CallbackState(), subscription.state);
 
     return true;
 }

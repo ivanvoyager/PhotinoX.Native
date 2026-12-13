@@ -302,6 +302,7 @@
     <None Include="cpp.hint" />
     <None Include="Photino.Linux.cpp" />
     <None Include="Photino.Linux.Dialog.cpp" />
+    <None Include="Photino.Linux.Menu.cpp" />
     <ClCompile Include="Exports.Dialogs.cpp" />
     <ClCompile Include="Exports.Memory.cpp" />
     <ClCompile Include="Exports.Menu.cpp" />
@@ -335,6 +336,7 @@
     <ClInclude Include="Photino.Menu.Validation.h" />
     <ClInclude Include="Photino.Linux.Debug.h" />
     <ClInclude Include="Photino.Linux.Internal.h" />
+    <ClInclude Include="Photino.Linux.Menu.h" />
     <ClInclude Include="Photino.Linux.State.h" />
     <ClInclude Include="Photino.Application.Mac.AppDelegate.h" />
     <ClInclude Include="Photino.Mac.Dialog.Icons.h" />

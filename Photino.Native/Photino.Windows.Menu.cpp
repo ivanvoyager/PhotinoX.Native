@@ -25,52 +25,11 @@ using namespace PhotinoX::Native;
 
 namespace
 {
-    // Subscription installed through PhotinoApplication_SetMenuItemInvokedCallback.
-    // Main thread only: written from the export, read from HandleMenuCommand.
-    struct MenuInvokedCallbackState final
-    {
-        PhotinoMenuItemInvokedCallback callback = nullptr;
-        void* state = nullptr;
-    };
-
-    MenuInvokedCallbackState& MenuInvokedCallback()
-    {
-        static MenuInvokedCallbackState value;
-        return value;
-    }
-
-    // Roles Windows cannot execute in v1. Editing roles have no Win32 command at all: WebView2
-    // handles editing through its own browser accelerators, and there is no API to run "Copy"
-    // on the focused document. Hide/HideOthers/ShowAll/BringAllToFront are macOS concepts, and
-    // ToggleDevTools is not implemented on any backend yet, so they are all created greyed out
-    // instead of silently doing nothing when clicked.
-    bool IsRoleUnsupportedOnWindows(PhotinoMenuItemRole role) noexcept
-    {
-        switch (role)
-        {
-            case PhotinoMenuItemRole::Undo:
-            case PhotinoMenuItemRole::Redo:
-            case PhotinoMenuItemRole::Cut:
-            case PhotinoMenuItemRole::Copy:
-            case PhotinoMenuItemRole::Paste:
-            case PhotinoMenuItemRole::Delete:
-            case PhotinoMenuItemRole::SelectAll:
-            case PhotinoMenuItemRole::Hide:
-            case PhotinoMenuItemRole::HideOthers:
-            case PhotinoMenuItemRole::ShowAll:
-            case PhotinoMenuItemRole::BringAllToFront:
-            case PhotinoMenuItemRole::ToggleDevTools:// TODO
-                return true;
-            default:
-                return false;
-        }
-    }
-
     UINT MenuItemFlags(const PhotinoMenuItemInitParams& item) noexcept
     {
         UINT flags = 0;
 
-        if (!item.Enabled || IsRoleUnsupportedOnWindows(item.Role))
+        if (!item.Enabled || IsRoleUnsupported(item.Role))
             flags |= MF_GRAYED;
         if (item.Checked)
             flags |= MF_CHECKED;
@@ -188,33 +147,18 @@ namespace
         return PlatformString(value.begin(), value.end());
     }
 
-    PhotinoMenuShortcutModifiers EffectiveShortcutModifiers(const PhotinoMenuItemInitParams& item) noexcept
-    {
-        if (item.ShortcutKey && *item.ShortcutKey)
-            return item.ShortcutModifiers;
-
-        return DefaultRoleShortcut(item.Role).Modifiers;
-    }
-
-    const char* EffectiveShortcutKey(const PhotinoMenuItemInitParams& item) noexcept
-    {
-        if (item.ShortcutKey && *item.ShortcutKey)
-            return item.ShortcutKey;
-
-        return DefaultRoleShortcut(item.Role).Key;
-    }
-
     // Item text with the shortcut appended after a tab, which is how Win32 renders the
     // accelerator column of a menu item.
     PlatformString CommandText(const PhotinoMenuItemInitParams& item)
     {
         PlatformString text = ToPlatformString(item.Text);
 
-        const char* key = EffectiveShortcutKey(item);
+        const PhotinoMenuRoleShortcut effective = EffectiveShortcut(item);
+        const char* key = effective.Key;
         if (!key || *key == '\0')
             return text;
 
-        const PhotinoMenuShortcutModifiers modifiers = EffectiveShortcutModifiers(item);
+        const PhotinoMenuShortcutModifiers modifiers = effective.Modifiers;
 
         PlatformString shortcut;
         if (HasModifier(modifiers, PhotinoMenuShortcutModifiers::Control) ||
@@ -340,7 +284,8 @@ namespace
             if (item.Type != PhotinoMenuItemType::Command)
                 continue;
 
-            const char* key = EffectiveShortcutKey(item);
+            const PhotinoMenuRoleShortcut effective = EffectiveShortcut(item);
+            const char* key = effective.Key;
             if (!key || *key == '\0')
                 continue;
 
@@ -349,7 +294,7 @@ namespace
                 continue;
 
             ACCEL entry{};
-            entry.fVirt = ShortcutVirtualFlags(EffectiveShortcutModifiers(item));
+            entry.fVirt = ShortcutVirtualFlags(effective.Modifiers);
             entry.key = virtualKey;
             entry.cmd = static_cast<WORD>(item.CommandId);
             entries.push_back(entry);
@@ -404,6 +349,10 @@ namespace
                 window.ReloadWebView();
                 break;
 
+            case PhotinoMenuItemRole::OpenDevTools:
+                window.OpenDevTools();
+                break;
+
             case PhotinoMenuItemRole::ZoomIn:
             {
                 int zoom = 100;
@@ -426,17 +375,12 @@ namespace
 
             default:
                 // Every other role is either a plain command or created greyed out by
-                // IsRoleUnsupportedOnWindows, so it never reaches this function.
+                // IsRoleUnsupported, so it never reaches this function.
                 break;
         }
     }
 }
 
-void PhotinoX::Native::SetMenuItemInvokedCallback(PhotinoMenuItemInvokedCallback callback, void* state)
-{
-    MenuInvokedCallback().callback = callback;
-    MenuInvokedCallback().state = state;
-}
 
 bool PhotinoX::Native::SetApplicationMenu(const PhotinoMenuItemInitParams* items, int32_t count)
 {
@@ -541,9 +485,10 @@ bool PhotinoX::Native::HandleMenuCommand(Photino* window, int32_t commandId)
         return true;
     }
 
-    const MenuInvokedCallbackState& subscription = MenuInvokedCallback();
+    const PhotinoMenuItemInvokedCallbackState subscription =
+        PhotinoApplication::Instance().MenuItemInvokedCallback();
     if (subscription.callback)
-        subscription.callback(subscription.state, window->CallbackState(), commandId);
+        subscription.callback(commandId, window->CallbackState(), subscription.state);
 
     return true;
 }

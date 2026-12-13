@@ -1,7 +1,8 @@
 #include "Photino.Export.h"
+#include "Photino.Application.h"
 #include "Photino.Menu.h"
 
-#if defined(__APPLE__)
+#ifdef __APPLE__
 #include "Photino.Application.Mac.Menu.h"
 #elif defined(_WIN32)
 #include "Photino.Windows.Menu.h"
@@ -27,6 +28,13 @@ namespace
 
 extern "C"
 {
+    // Both return false when the tree is rejected: the menu already on screen stays unchanged.
+    // items == nullptr with count == 0 removes the application/window menu.
+    //
+    // count is the length of the items array. The callee trusts it: a value larger than the
+    // real array is undefined behaviour, a smaller one silently drops part of the tree. This
+    // is the one place where correctness depends entirely on the calling wrapper. items is
+    // ignored when count is 0.
     PHOTINO_EXPORT bool PhotinoApplication_SetMainMenu(const PhotinoMenuItemInitParams* items, int32_t count)
     {
 #if defined(__APPLE__) || defined(_WIN32) || defined(__linux__)
@@ -52,10 +60,12 @@ extern "C"
 #endif
     }
 
+    // callback == nullptr removes the subscription. state is stored as is and arrives as the last
+    // argument of every PhotinoMenuItemInvokedCallback invocation (Photino.Callbacks.h).
     PHOTINO_EXPORT void PhotinoApplication_SetMenuItemInvokedCallback(PhotinoMenuItemInvokedCallback callback, void* state)
     {
 #if defined(__APPLE__) || defined(_WIN32) || defined(__linux__)
-        SetMenuItemInvokedCallback(callback, state);
+        PhotinoApplication::Instance().SetMenuItemInvokedCallback(callback, state);
 #else
         MenuItemInvokedCallbackStorage = callback;
         MenuItemInvokedCallbackStateStorage = state;

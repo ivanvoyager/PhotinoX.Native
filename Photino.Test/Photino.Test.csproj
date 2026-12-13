@@ -34,6 +34,7 @@
     <Compile Include="$(PhotinoNetSourceDir)\NativeMethods.Browser.cs" Link="src/NativeMethods.Browser.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\NativeMethods.Dialogs.cs" Link="src/NativeMethods.Dialogs.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\NativeMethods.Memory.cs" Link="src/NativeMethods.Memory.cs" />
+    <Compile Include="$(PhotinoNetSourceDir)\NativeMethods.Menu.cs" Link="src/NativeMethods.Menu.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\NativeMethods.Notifications.cs" Link="src/NativeMethods.Notifications.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\NativeMethods.Window.cs" Link="src/NativeMethods.Window.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\NativeDelegates.cs" Link="src/NativeDelegates.cs" />
@@ -43,11 +44,19 @@
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoApplication.Events.cs" Link="src/PhotinoApplication.Events.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoApplication.Fluent.cs" Link="src/PhotinoApplication.Fluent.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoApplication.Helpers.cs" Link="src/PhotinoApplication.Helpers.cs" />
+    <Compile Include="$(PhotinoNetSourceDir)\PhotinoApplication.Menu.cs" Link="src/PhotinoApplication.Menu.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoApplication.NativeParameters.cs" Link="src/PhotinoApplication.NativeParameters.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoApplication.Notifications.cs" Link="src/PhotinoApplication.Notifications.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoApplication.RuntimeInfo.cs" Link="src/PhotinoApplication.RuntimeInfo.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoDispatcher.cs" Link="src/PhotinoDispatcher.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoDispatcher.States.cs" Link="src/PhotinoDispatcher.States.cs" />
+    <Compile Include="$(PhotinoNetSourceDir)\PhotinoMenu.cs" Link="src/PhotinoMenu.cs" />
+    <Compile Include="$(PhotinoNetSourceDir)\PhotinoMenu.Enums.cs" Link="src/PhotinoMenu.Enums.cs" />
+    <Compile Include="$(PhotinoNetSourceDir)\PhotinoMenu.NativeParameters.cs" Link="src/PhotinoMenu.NativeParameters.cs" />
+    <Compile Include="$(PhotinoNetSourceDir)\PhotinoMenuItem.cs" Link="src/PhotinoMenuItem.cs" />
+    <Compile Include="$(PhotinoNetSourceDir)\PhotinoMenuItemCollection.cs" Link="src/PhotinoMenuItemCollection.cs" />
+    <Compile Include="$(PhotinoNetSourceDir)\PhotinoMenu.Serializer.cs" Link="src/PhotinoMenu.Serializer.cs" />
+    <Compile Include="$(PhotinoNetSourceDir)\PhotinoMenuShortcut.cs" Link="src/PhotinoMenuShortcut.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoWindow.Browser.cs" Link="src/PhotinoWindow.Browser.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoWindow.CustomSchemes.cs" Link="src/PhotinoWindow.CustomSchemes.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoWindow.Dialogs.cs" Link="src/PhotinoWindow.Dialogs.cs" />
@@ -59,6 +68,7 @@
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoWindow.NativeGeometry.cs" Link="src/PhotinoWindow.NativeGeometry.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoWindow.NativeParameters.cs" Link="src/PhotinoWindow.NativeParameters.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoWindow.Helpers.cs" Link="src/PhotinoWindow.Helpers.cs" />
+    <Compile Include="$(PhotinoNetSourceDir)\PhotinoWindow.Menu.cs" Link="src/PhotinoWindow.Menu.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoWindow.States.cs" Link="src/PhotinoWindow.States.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoWindow.cs" Link="src/PhotinoWindow.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoWindowCollection.cs" Link="src/PhotinoWindowCollection.cs" />

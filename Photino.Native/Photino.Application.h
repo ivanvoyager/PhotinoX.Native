@@ -24,6 +24,14 @@ namespace PhotinoX::Native
 #endif
     class Photino;
 
+    // Subscription installed through PhotinoApplication_SetMenuItemInvokedCallback: the export
+    // writes it, the backend reads it when a command is handled, both on the dispatcher thread.
+    struct PhotinoMenuItemInvokedCallbackState final
+    {
+        PhotinoMenuItemInvokedCallback callback = nullptr;
+        void* state = nullptr;
+    };
+
     class PhotinoApplication final
     {
       private:
@@ -38,6 +46,8 @@ namespace PhotinoX::Native
         NotificationInputActivatedCallback notificationInputActivatedCallback_ = nullptr;
         NotificationDismissedCallback notificationDismissedCallback_ = nullptr;
         NotificationFailedCallback notificationFailedCallback_ = nullptr;
+
+        PhotinoMenuItemInvokedCallbackState menuItemInvokedCallbackState_{};
 
         PhotinoApplicationOptions options_;
 
@@ -159,6 +169,11 @@ namespace PhotinoX::Native
 
         void GetNotificationsEnabled(bool* enabled) const noexcept;
         void SetNotificationsEnabled(bool enabled);
+
+        // Menu command subscription: nullptr removes it, state is passed back unchanged. The menu
+        // backends read the same subscription, so installing it here is enough for every window.
+        PhotinoMenuItemInvokedCallbackState MenuItemInvokedCallback() const noexcept;
+        void SetMenuItemInvokedCallback(PhotinoMenuItemInvokedCallback callback, void* state) noexcept;
 
         // Windows
         bool RegisterWindow(Photino* photino);

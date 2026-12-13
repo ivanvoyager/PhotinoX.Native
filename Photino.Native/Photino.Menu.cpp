@@ -246,3 +246,32 @@ bool PhotinoX::Native::ValidateMenuTree(const PhotinoMenuItemInitParams* items, 
 
     return true;
 }
+
+bool PhotinoX::Native::IsRoleUnsupported(PhotinoMenuItemRole role) noexcept
+{
+    switch (role)
+    {
+        case PhotinoMenuItemRole::Undo:
+        case PhotinoMenuItemRole::Redo:
+        case PhotinoMenuItemRole::Cut:
+        case PhotinoMenuItemRole::Copy:
+        case PhotinoMenuItemRole::Paste:
+        case PhotinoMenuItemRole::Delete:
+        case PhotinoMenuItemRole::SelectAll:
+        case PhotinoMenuItemRole::Hide:
+        case PhotinoMenuItemRole::HideOthers:
+        case PhotinoMenuItemRole::ShowAll:
+        case PhotinoMenuItemRole::BringAllToFront:
+            return true;
+        default:
+            return false;
+    }
+}
+
+PhotinoX::Native::PhotinoMenuRoleShortcut PhotinoX::Native::EffectiveShortcut(const PhotinoMenuItemInitParams& item) noexcept
+{
+    if (item.ShortcutKey && *item.ShortcutKey)
+        return {item.ShortcutKey, item.ShortcutModifiers};
+
+    return DefaultRoleShortcut(item.Role);
+}

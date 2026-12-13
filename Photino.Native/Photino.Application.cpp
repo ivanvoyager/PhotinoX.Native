@@ -23,6 +23,16 @@ PhotinoApplication& PhotinoApplication::Instance()
     return application;
 }
 
+PhotinoMenuItemInvokedCallbackState PhotinoApplication::MenuItemInvokedCallback() const noexcept
+{
+    return menuItemInvokedCallbackState_;
+}
+
+void PhotinoApplication::SetMenuItemInvokedCallback(PhotinoMenuItemInvokedCallback callback, void* state) noexcept
+{
+    menuItemInvokedCallbackState_ = PhotinoMenuItemInvokedCallbackState{ callback, state };
+}
+
 // Initialization
 
 void PhotinoApplication::InitializeFromInitParams(const PhotinoApplicationInitParams* initParams)

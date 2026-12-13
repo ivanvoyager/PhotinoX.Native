@@ -10,6 +10,7 @@
 // Every window gets its own HMENU even when it shows the application menu: an HMENU cannot be
 // shared, because the first window destroyed would destroy the menu for the others.
 
+#include "Photino.Callbacks.h"
 #include "Photino.Menu.h"
 
 #include <Windows.h>
@@ -43,9 +44,6 @@ namespace PhotinoX::Native
     // not detached here: callers that own a live window detach it themselves, because changing
     // the menu of a window that is being destroyed fires move/size callbacks.
     void DestroyWindowMenu(Photino* window) noexcept;
-
-    // Subscription reported for plain Command items; nullptr removes it.
-    void SetMenuItemInvokedCallback(PhotinoMenuItemInvokedCallback callback, void* state);
 
 } // namespace PhotinoX::Native
 

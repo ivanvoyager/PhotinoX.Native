@@ -207,15 +207,6 @@ namespace PhotinoX::Native
         WindowsState& Platform() noexcept { return *platform_; }
         const WindowsState& Platform() const noexcept { return *platform_; }
 
-        // Reloads the web view content. Used by the Reload menu role; the managed API will
-        // call it later through the same method.
-        void ReloadWebView() const;
-
-        // False when there is no document to fetch again, which is the case for content loaded
-        // from a string and for a window whose WebView2 never attached: the menu greys the Reload
-        // item out instead of doing nothing.
-        bool CanReloadWebView() const;
-
         // First failure of the WebView2 attach sequence as an HRESULT, S_OK while everything is
         // fine. Needed because the attach is asynchronous: the failure happens after the caller
         // has already received a window.
@@ -224,28 +215,27 @@ namespace PhotinoX::Native
         void* GetGtkWidget() const noexcept;
         LinuxState& Platform() noexcept { return *platform_; }
         const LinuxState& Platform() const noexcept { return *platform_; }
-
-        // Reloads the web view content. Used by the Reload menu role; the managed API will
-        // call it later through the same method.
-        void ReloadWebView() const;
-
-        // False when the document has no URL to fetch again, which is the case for content loaded
-        // from a string: reloading such a document would leave a blank page. The Reload role asks
-        // before reloading; greying the item out by this state belongs to stage 5.
-        bool CanReloadWebView() const;
 #elif defined(__APPLE__)
         void* GetNSWindow() const noexcept;
         MacState& Platform() noexcept { return *platform_; }
         const MacState& Platform() const noexcept { return *platform_; }
-
-        // Reloads the web view content. Used by the Reload menu role; the managed API will
-        // call it later through the same method.
-        void ReloadWebView() const;
-
-        // False when the document has no URL to fetch again, which is the case for content
-        // loaded from a string: the menu greys the Reload item out instead of doing nothing.
-        bool CanReloadWebView() const;
 #endif
+        // Browser operations the framework roles drive. Declared once because every backend answers
+        // the same questions and only the bodies differ.
+        //
+        // ReloadWebView fetches the document again. CanReloadWebView is false when there is nothing
+        // to fetch: content loaded from a string has no URL, and a window whose WebView2 never
+        // attached has no controller.
+        void ReloadWebView() const;
+        bool CanReloadWebView() const;
+
+        // OpenDevTools opens the platform developer tools. WebView2 offers OpenDevToolsWindow() and
+        // nothing else, so the role opens and never closes. CanOpenDevTools is false while dev tools
+        // are disabled, and always false on macOS: WKWebView cannot open the Web Inspector
+        // programmatically, so that backend implements OpenDevTools as unreachable.
+        void OpenDevTools() const;
+        bool CanOpenDevTools() const;
+
         // Common platform state predicates
         bool IsFullScreen() const noexcept;
         bool IsMinimized() const noexcept;
