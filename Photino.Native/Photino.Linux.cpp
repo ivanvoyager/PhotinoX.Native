@@ -287,9 +287,15 @@ namespace
         gtk_widget_set_app_paintable(widget, TRUE);
     }
 
-    void WindowScreenChanged(GtkWidget* widget, GdkScreen*, gpointer)
+    void WindowScreenChanged(GtkWidget* widget, GdkScreen*, gpointer self)
     {
         ConfigureWindowVisual(widget);
+
+        // The menu bar provider is attached per screen, so a window that moved to another screen
+        // has to prepare that one too. Without a menu bar there is nothing to style.
+        auto* window = static_cast<Photino*>(self);
+        if (window && window->Platform().menuBar)
+            EnsureMenuBarBackground(gtk_widget_get_screen(widget));
     }
 
 } //namespace
@@ -349,7 +355,7 @@ Photino::Photino(PhotinoInitParams* initParams) : platform_(std::make_unique<Lin
     if (!platform_->window)
         std::abort();
 
-    g_signal_connect(platform_->window, "screen-changed", G_CALLBACK(WindowScreenChanged), nullptr);
+    g_signal_connect(platform_->window, "screen-changed", G_CALLBACK(WindowScreenChanged), this);
     ConfigureWindowVisual(platform_->window);
 
     dialog_ = new PhotinoDialog();

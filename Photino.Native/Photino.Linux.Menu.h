@@ -16,6 +16,8 @@
 #include "Photino.Callbacks.h"
 #include "Photino.Menu.h"
 
+#include <gtk/gtk.h>
+
 namespace PhotinoX::Native
 {
     class Photino;
@@ -46,6 +48,11 @@ namespace PhotinoX::Native
     // gtk_accel_group_new is released, while the menu bar and its container are left to GTK,
     // which is already tearing the window down.
     void ReleaseWindowMenu(Photino* window) noexcept;
+
+    // Gives the menu bar a background on themes that do not paint one, so the strip has a surface
+    // in chromeless windows. The provider sits at fallback priority: a theme or an application
+    // that styles the menu bar keeps its own look. Safe to call often: a screen is prepared once.
+    void EnsureMenuBarBackground(GdkScreen* screen);
 
 } // namespace PhotinoX::Native
 

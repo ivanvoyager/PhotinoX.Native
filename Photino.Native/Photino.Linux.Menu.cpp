@@ -83,6 +83,9 @@ namespace
     // already lost its class pointer.
     constexpr char ActivationContextKey[] = "photinox-menu-activation";
 
+    // Marks a screen that already received the menu bar background provider.
+    constexpr char MenuBarBackgroundKey[] = "photinox-menubar-background";
+
     void DestroyActivationContext(gpointer data) noexcept
     {
         delete static_cast<ActivationContext*>(data);
@@ -297,6 +300,8 @@ namespace
         GtkWidget* menuBar = gtk_menu_bar_new();
         if (!menuBar)
             return nullptr;
+
+        EnsureMenuBarBackground(gtk_widget_get_screen(menuBar));
 
         UsedAccelerators used;
         const int32_t count = static_cast<int32_t>(model.Items.size());
@@ -623,6 +628,31 @@ bool PhotinoX::Native::HandleMenuCommand(Photino* window, int32_t commandId)
         subscription.callback(commandId, window->CallbackState(), subscription.state);
 
     return true;
+}
+
+void PhotinoX::Native::EnsureMenuBarBackground(GdkScreen* screen)
+{
+    if (!screen)
+        return;
+
+    if (g_object_get_data(G_OBJECT(screen), MenuBarBackgroundKey))
+        return;
+
+    // Themes are free to leave the menu bar unpainted (Yaru does), and then a chromeless window
+    // has no surface behind the strip: the items float over the page. Fallback priority keeps the
+    // theme's own styling and an application's provider ahead of this one, and only the background
+    // is set, so the menu height does not change.
+    static GtkCssProvider* const provider = []() noexcept
+    {
+        GtkCssProvider* created = gtk_css_provider_new();
+        gtk_css_provider_load_from_data(created, "menubar { background-color: @theme_bg_color; }",
+                                        -1, nullptr);
+        return created;
+    }();
+
+    gtk_style_context_add_provider_for_screen(screen, GTK_STYLE_PROVIDER(provider),
+                                              GTK_STYLE_PROVIDER_PRIORITY_FALLBACK);
+    g_object_set_data(G_OBJECT(screen), MenuBarBackgroundKey, GINT_TO_POINTER(1));
 }
 
 void PhotinoX::Native::DestroyWindowMenu(Photino* window) noexcept
