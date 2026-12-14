@@ -67,13 +67,9 @@ namespace
         request->parent = gtkWindow ? GTK_WINDOW(g_object_ref(gtkWindow)) : nullptr;
 
         // The product identity, not the window title: Windows shows Application.Name in its About
-        // dialog and macOS shows the bundle name, so Linux uses the same value. The window title
-        // stays as the fallback for a caller that left the application name empty.
+        // dialog and macOS shows the bundle name, so Linux uses the same value.
         const PlatformString& applicationName = PhotinoApplication::Instance().GetApplicationName();
-        request->name = !applicationName.empty() ? applicationName : window.GetTitle();
-
-        if (request->name.empty())
-            request->name = "PhotinoX";
+        request->name = !applicationName.empty() ? applicationName : "PhotinoX";
 
         if (!g_idle_add(ShowAboutDialog, request))
         {
