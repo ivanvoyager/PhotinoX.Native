@@ -40,6 +40,13 @@ namespace PhotinoX::Native
     // and dispatched, so the loop must skip TranslateMessage and DispatchMessage for it.
     bool TranslateMenuAccelerator(MSG& message);
 
+    // Matches a key pressed inside the WebView2 window against the accelerators of this window
+    // and posts the same WM_COMMAND a click produces. Such keys never reach the message loop
+    // because the focused window belongs to the WebView2 process, so this is the only path that
+    // can serve them. A repeat (the key was already down) is claimed but not run again, so holding
+    // a shortcut cannot fire roles like Quit or ToggleFullScreen several times.
+    bool PostMenuAccelerator(Photino* window, WORD virtualKey, bool control, bool alt, bool shift, bool repeat);
+
     // Releases the menu, the accelerator table and the role lookup of the window. The menu is
     // not detached here: callers that own a live window detach it themselves, because changing
     // the menu of a window that is being destroyed fires move/size callbacks.

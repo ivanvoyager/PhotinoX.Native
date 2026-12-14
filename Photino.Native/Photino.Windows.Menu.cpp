@@ -274,7 +274,7 @@ namespace
         return menuBar;
     }
 
-    HACCEL BuildAcceleratorTable(const MenuModel& model)
+    std::vector<ACCEL> BuildAccelerators(const MenuModel& model)
     {
         std::vector<ACCEL> entries;
         entries.reserve(model.Items.size());
@@ -283,6 +283,9 @@ namespace
         {
             if (item.Type != PhotinoMenuItemType::Command)
                 continue;
+
+            // Disabled items stay in the table on purpose: their state can change later, and the
+            // state is checked when the command runs, not when the table is built.
 
             const PhotinoMenuRoleShortcut effective = EffectiveShortcut(item);
             const char* key = effective.Key;
@@ -300,10 +303,43 @@ namespace
             entries.push_back(entry);
         }
 
-        if (entries.empty())
-            return nullptr;
+        return entries;
+    }
 
-        return CreateAcceleratorTableW(entries.data(), static_cast<int>(entries.size()));
+    // Finds the item anywhere in the menu tree: GetMenuItemInfo and GetMenuState only look at the
+    // items of the menu they are given, and commands live in submenus. The state is read from the
+    // live menu, so enabling an item later needs no rebuild of the accelerator table. The result is
+    // true only when the item is there and neither it nor any submenu above it is disabled: the
+    // keyboard must not run what the menu would not offer.
+    bool TryGetMenuItemEnabled(HMENU menu, int32_t commandId, bool& enabled)
+    {
+        const int count = GetMenuItemCount(menu);
+
+        for (int index = 0; index < count; ++index)
+        {
+            MENUITEMINFOW info{};
+            info.cbSize = sizeof(info);
+            info.fMask = MIIM_ID | MIIM_STATE | MIIM_SUBMENU;
+
+            if (!GetMenuItemInfoW(menu, static_cast<UINT>(index), TRUE, &info))
+                continue;
+
+            const bool thisEnabled = (info.fState & MFS_DISABLED) == 0;
+
+            if (info.hSubMenu && TryGetMenuItemEnabled(info.hSubMenu, commandId, enabled))
+            {
+                enabled = enabled && thisEnabled;
+                return true;
+            }
+
+            if (info.wID == static_cast<UINT>(commandId))
+            {
+                enabled = thisEnabled;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // ---- roles -------------------------------------------------------------------
@@ -451,7 +487,11 @@ void PhotinoX::Native::ApplyMenuForWindow(Photino* window)
     if (!platform.hMenu)
         return;
 
-    platform.hAccelerators = BuildAcceleratorTable(source);
+    platform.accelerators = BuildAccelerators(source);
+    platform.hAccelerators = platform.accelerators.empty()
+                                 ? nullptr
+                                 : CreateAcceleratorTableW(platform.accelerators.data(),
+                                                           static_cast<int>(platform.accelerators.size()));
 
     SetMenu(platform.hWnd, platform.hMenu);
 
@@ -479,6 +519,13 @@ bool PhotinoX::Native::HandleMenuCommand(Photino* window, int32_t commandId)
     if (found == platform.menuRoles.end())
         return false;
 
+    // An accelerator reaches this path for a greyed or missing item, while a click never does: the
+    // menu reports neither. The state is read from the live menu, so enabling an item later needs
+    // no rebuild of the accelerator table, and a command that is not in the menu does not run.
+    bool enabled = false;
+    if (!platform.hMenu || !TryGetMenuItemEnabled(platform.hMenu, commandId, enabled) || !enabled)
+        return true;
+
     if (found->second != PhotinoMenuItemRole::None)
     {
         ExecuteRole(found->second, *window);
@@ -498,11 +545,17 @@ bool PhotinoX::Native::TranslateMenuAccelerator(MSG& message)
     if (!message.hwnd)
         return false;
 
+    // The key goes to the focused window, which may be a child, so the window is resolved by
+    // its root instead of comparing the message handle with the frame handle directly.
+    const HWND root = GetAncestor(message.hwnd, GA_ROOT);
+    if (!root)
+        return false;
+
     Photino* window = nullptr;
 
     for (Photino* candidate : PhotinoApplication::Instance().Windows())
     {
-        if (candidate->GetHwnd() == message.hwnd)
+        if (candidate->GetHwnd() == root)
         {
             window = candidate;
             break;
@@ -516,7 +569,55 @@ bool PhotinoX::Native::TranslateMenuAccelerator(MSG& message)
     if (!accelerators)
         return false;
 
+    // A held key repeats, and TranslateAccelerator would run the command again each time. A repeat
+    // that belongs to the menu is swallowed here, exactly as the WebView2 path does it: matching
+    // first keeps the repeats of keys the menu does not use out of this branch.
+    if ((message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN) &&
+        (message.lParam & (1LL << 30)) != 0)
+    {
+        const bool control = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+        const bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+        const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+
+        return PostMenuAccelerator(window, static_cast<WORD>(message.wParam), control, alt, shift, true);
+    }
+
     return TranslateAcceleratorW(window->GetHwnd(), accelerators, &message) != 0;
+}
+
+bool PhotinoX::Native::PostMenuAccelerator(Photino* window, WORD virtualKey, bool control, bool alt, bool shift,
+                                           bool repeat)
+{
+    if (!window || !virtualKey)
+        return false;
+
+    for (const ACCEL& entry : window->Platform().accelerators)
+    {
+        // Character accelerators are not used, but the flag is checked so a key code can never
+        // be matched against an entry that means a character.
+        if ((entry.fVirt & FVIRTKEY) == 0 || entry.key != virtualKey)
+            continue;
+
+        if (((entry.fVirt & FCONTROL) != 0) != control)
+            continue;
+        if (((entry.fVirt & FALT) != 0) != alt)
+            continue;
+        if (((entry.fVirt & FSHIFT) != 0) != shift)
+            continue;
+
+        // The key belongs to the menu either way, so a repeat is claimed as well: a held shortcut
+        // must not fire roles like Quit or ToggleFullScreen again and again, and leaving the
+        // repeat to WebView2 would run the browser action instead.
+        if (repeat)
+            return true;
+
+        // The same WM_COMMAND a menu click produces, so roles and the managed event take the one
+        // path that is already tested. Posting rather than calling the handler keeps the command
+        // out of the WebView2 callback, which must not run our UI code reentrantly.
+        return PostMessageW(window->GetHwnd(), WM_COMMAND, MAKEWPARAM(entry.cmd, 0), 0) != FALSE;
+    }
+
+    return false;
 }
 
 void PhotinoX::Native::DestroyWindowMenu(Photino* window) noexcept
@@ -531,6 +632,8 @@ void PhotinoX::Native::DestroyWindowMenu(Photino* window) noexcept
         DestroyAcceleratorTable(platform.hAccelerators);
         platform.hAccelerators = nullptr;
     }
+
+    platform.accelerators.clear();
 
     // No SetMenu here on purpose: this also runs from WM_NCDESTROY, where changing the menu
     // would fire move/size callbacks for a window the managed side has already released.

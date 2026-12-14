@@ -1,6 +1,7 @@
 #include "Photino.h"
 #include "Photino.Memory.h"
 #include "Photino.Strings.h"
+#include "Photino.Windows.Menu.h"
 #include "Photino.Windows.State.h"
 #include "Photino.Windows.WebView2Environment.h"
 
@@ -994,6 +995,42 @@ HRESULT Photino::HandlePermissionRequested(ICoreWebView2* webview, ICoreWebView2
     return S_OK;
 }
 
+HRESULT Photino::HandleAcceleratorKeyPressed(ICoreWebView2Controller* sender,
+                                             ICoreWebView2AcceleratorKeyPressedEventArgs* args)
+{
+    (void)sender;
+
+    if (!args) return E_POINTER;
+
+    COREWEBVIEW2_KEY_EVENT_KIND kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
+    if (FAILED(args->get_KeyEventKind(&kind))) return S_OK;
+
+    if (kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN &&
+        kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN)
+        return S_OK;
+
+    UINT virtualKey = 0;
+    if (FAILED(args->get_VirtualKey(&virtualKey))) return S_OK;
+
+    // The modifiers are not part of the event: WebView2 reports the key and lets the host read
+    // the state of the modifier keys.
+    const bool control = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    const bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+    const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+
+    // A held key arrives again with WasKeyDown already set: the command must run once, while the
+    // repeat still belongs to the menu and not to the browser.
+    COREWEBVIEW2_PHYSICAL_KEY_STATUS physicalStatus{};
+    const bool repeat = SUCCEEDED(args->get_PhysicalKeyStatus(&physicalStatus)) && physicalStatus.WasKeyDown != FALSE;
+
+    if (!PhotinoX::Native::PostMenuAccelerator(this, static_cast<WORD>(virtualKey), control, alt, shift, repeat))
+        return S_OK;
+
+    // Claim the key, otherwise WebView2 runs its own handler on it: Ctrl+Shift+I would open the
+    // browser inspector instead of the menu item.
+    return args->put_Handled(TRUE);
+}
+
 HRESULT Photino::HandleWebViewControllerCreated(HRESULT result, ICoreWebView2Controller* controller)
 {
     // The failure is only reported to the caller and to the attach state: this runs inside a
@@ -1085,6 +1122,15 @@ HRESULT Photino::HandleWebViewControllerCreated(HRESULT result, ICoreWebView2Con
         Callback<ICoreWebView2PermissionRequestedEventHandler>(this, &Photino::HandlePermissionRequested)
             .Get(),
         &permissionRequestedToken);
+    if (FAILED(hr)) return hr;
+
+    // Menu accelerators: while the page has focus the keys belong to the WebView2 window, which
+    // lives in another process, so the thread message loop never sees them.
+    EventRegistrationToken acceleratorKeyPressedToken;
+    hr = platform_->webViewController->add_AcceleratorKeyPressed(
+        Callback<ICoreWebView2AcceleratorKeyPressedEventHandler>(this, &Photino::HandleAcceleratorKeyPressed)
+            .Get(),
+        &acceleratorKeyPressedToken);
     if (FAILED(hr)) return hr;
 
     hr = platform_->webViewWindow->AddScriptToExecuteOnDocumentCreated(

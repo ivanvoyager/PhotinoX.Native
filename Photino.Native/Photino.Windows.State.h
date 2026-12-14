@@ -12,6 +12,7 @@
 
 #include <memory>
 #include <unordered_map>
+#include <vector>
 
 namespace PhotinoX::Native
 {
@@ -87,6 +88,11 @@ namespace PhotinoX::Native
         // purpose: a shared handle would be destroyed by the first window that closes.
         HMENU hMenu = nullptr;
         HACCEL hAccelerators = nullptr;
+
+        // Parsed copy of the accelerator table. Keys pressed while WebView2 has focus never reach
+        // the thread message loop, so TranslateAccelerator cannot see them; the WebView2 callback
+        // matches them against this list instead of trying to read the HACCEL back.
+        std::vector<ACCEL> accelerators;
 
         // Role of every commandId in the menu currently installed, so WM_COMMAND can tell a
         // framework role from a plain command without walking the model.

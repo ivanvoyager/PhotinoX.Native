@@ -27,6 +27,7 @@ struct ICoreWebView2NavigationStartingEventArgs;
 struct ICoreWebView2NewWindowRequestedEventArgs;
 struct ICoreWebView2WebResourceRequestedEventArgs;
 struct ICoreWebView2PermissionRequestedEventArgs;
+struct ICoreWebView2AcceleratorKeyPressedEventArgs;
 #endif
 
 namespace PhotinoX::Native
@@ -109,6 +110,8 @@ namespace PhotinoX::Native
         HRESULT HandleNavigationCompleted(ICoreWebView2* webview, ICoreWebView2NavigationCompletedEventArgs* args);
         HRESULT HandleWebResourceRequested(ICoreWebView2* webview, ICoreWebView2WebResourceRequestedEventArgs* args);
         HRESULT HandlePermissionRequested(ICoreWebView2* webview, ICoreWebView2PermissionRequestedEventArgs* args);
+        HRESULT HandleAcceleratorKeyPressed(ICoreWebView2Controller* sender,
+                                            ICoreWebView2AcceleratorKeyPressedEventArgs* args);
         HRESULT HandleWebViewControllerCreated(HRESULT result, ICoreWebView2Controller* controller);
         HRESULT HandleWebViewEnvironmentCreated(HRESULT result, ICoreWebView2Environment* environment);
         HRESULT ConfigureCustomSchemeRegistrations(ICoreWebView2EnvironmentOptions* options) const;
