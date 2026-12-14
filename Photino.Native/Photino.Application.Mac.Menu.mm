@@ -44,7 +44,11 @@ using namespace PhotinoX::Native;
         [options setObject:applicationName forKey:NSAboutPanelOptionApplicationName];
 
     // Only when the bundle has no version: otherwise the option would hide the application's own.
-    if ([[[NSBundle mainBundle] infoDictionary] objectForKey:@"CFBundleShortVersionString"] == nil)
+    // An empty string counts as no version too: a bundle that ships CFBundleShortVersionString as
+    // <string></string> has nothing to show, and without this the panel would print the build only.
+    NSString* bundleVersion = [[[NSBundle mainBundle] infoDictionary] objectForKey:@"CFBundleShortVersionString"];
+
+    if (bundleVersion.length == 0)
         [options setObject:[NSString stringWithFormat:@"PhotinoX %s", VER_STR]
                     forKey:NSAboutPanelOptionApplicationVersion];
 
