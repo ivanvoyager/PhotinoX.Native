@@ -68,7 +68,7 @@ namespace PhotinoX::Native
         std::atomic_bool pendingShutdownForce_{false};
 
         std::atomic_bool notificationsInitialized_{false};
-        std::atomic_bool notificationsEnabled_{true};
+        std::atomic_bool notificationsEnabled_{false};
 
         mutable bool isShutdownRequested_ = false;
 
