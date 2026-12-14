@@ -42,9 +42,14 @@ namespace
 
         // No explicit title: GTK uses the localized default of the dialog, so the window is not
         // stuck with an English "About" next to a translated body.
+        //
+        // VER_STR is the framework version, not the application's, and GTK shows "version" as the
+        // program's own, so it goes to "comments" labelled like the Windows details line.
+        const std::string frameworkVersion = std::string("PhotinoX ") + VER_STR;
+
         gtk_show_about_dialog(request->parent,
                               "program-name", request->name.c_str(),
-                              "version", VER_STR,
+                              "comments", frameworkVersion.c_str(),
                               nullptr);
 
         if (request->parent)

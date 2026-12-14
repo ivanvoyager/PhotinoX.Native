@@ -10,6 +10,7 @@
 #include "Photino.Mac.WindowDelegate.h"
 #include "Photino.Strings.h"
 #include "Photino.h"
+#include "version.h"
 
 #include <atomic>
 #include <cassert>
@@ -41,6 +42,11 @@ using namespace PhotinoX::Native;
 
     if (applicationName)
         [options setObject:applicationName forKey:NSAboutPanelOptionApplicationName];
+
+    // Only when the bundle has no version: otherwise the option would hide the application's own.
+    if ([[[NSBundle mainBundle] infoDictionary] objectForKey:@"CFBundleShortVersionString"] == nil)
+        [options setObject:[NSString stringWithFormat:@"PhotinoX %s", VER_STR]
+                    forKey:NSAboutPanelOptionApplicationVersion];
 
     [NSApp orderFrontStandardAboutPanelWithOptions:options];
 }
