@@ -50,7 +50,7 @@ namespace PhotinoX::Native
 
         bool suppressWindowCallbacks = true;
 
-        // Menu installed through PhotinoWindow_SetMenu. Empty means the window has no menu of
+        // Menu installed through Photino_SetMenu. Empty means the window has no menu of
         // its own and the application menu is shown while it is active.
         MenuModel menuModel;
 

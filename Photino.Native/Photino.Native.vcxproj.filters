@@ -93,6 +93,9 @@
     <ClCompile Include="Photino.Application.Callbacks.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Photino.Menu.Runtime.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="Photino.Application.Mac.AppDelegate.mm">
@@ -254,13 +257,16 @@
     <ClInclude Include="Photino.Mac.Debug.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Photino.Menu.Backend.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="Photino.Menu.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Photino.Menu.Model.h">
+    <ClInclude Include="Photino.Menu.InitParams.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Photino.Menu.Validation.h">
+    <ClInclude Include="Photino.Menu.Model.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Photino.Application.Mac.Menu.h">

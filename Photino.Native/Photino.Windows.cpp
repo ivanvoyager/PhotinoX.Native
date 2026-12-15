@@ -1,7 +1,7 @@
 #include "Photino.h"
 #include "Photino.Dialog.h"
 #include "Photino.Enums.h"
-#include "Photino.Strings.h"
+#include "Photino.Menu.Backend.h"
 #include "Photino.Windows.Apartment.h"
 #include "Photino.Windows.DarkMode.h"
 #include "Photino.Windows.Menu.h"

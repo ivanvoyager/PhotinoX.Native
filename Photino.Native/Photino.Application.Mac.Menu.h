@@ -25,17 +25,4 @@ namespace PhotinoX::Native
 
     // Allows the default application menu to be installed again on the next run.
     void ResetDefaultApplicationMenuState();
-
-    // Installs a menu built from the flat model (see Photino.Menu.h).
-    //
-    // Both return false when the tree is rejected: in that case the menu on screen stays
-    // unchanged, including when it is the default one. An empty request (nullptr with
-    // count 0) removes the custom menu and falls back to the default.
-    bool SetApplicationMenu(const PhotinoMenuItemInitParams* items, int32_t count);
-    bool SetWindowMenu(Photino* window, const PhotinoMenuItemInitParams* items, int32_t count);
-
-    // Applies the menu that belongs to the window: its own model when it has one, otherwise
-    // the application menu, otherwise the default menu. nullptr means "no key window" and
-    // is used when the application menu changes while no window owns the menu bar.
-    void ApplyMenuForWindow(Photino* window);
 }

@@ -1,5 +1,4 @@
 #include "Photino.Menu.Model.h"
-#include "Photino.Menu.Validation.h"
 
 #include <cassert>
 #include <string>
@@ -63,6 +62,71 @@ namespace
 
         return false;
     }
+
+    bool IsValidRole(PhotinoMenuItemRole role) noexcept
+    {
+        switch (role)
+        {
+            case PhotinoMenuItemRole::None:
+            case PhotinoMenuItemRole::About:
+            case PhotinoMenuItemRole::Quit:
+            case PhotinoMenuItemRole::Hide:
+            case PhotinoMenuItemRole::HideOthers:
+            case PhotinoMenuItemRole::ShowAll:
+            case PhotinoMenuItemRole::BringAllToFront:
+            case PhotinoMenuItemRole::Undo:
+            case PhotinoMenuItemRole::Redo:
+            case PhotinoMenuItemRole::Cut:
+            case PhotinoMenuItemRole::Copy:
+            case PhotinoMenuItemRole::Paste:
+            case PhotinoMenuItemRole::Delete:
+            case PhotinoMenuItemRole::SelectAll:
+            case PhotinoMenuItemRole::MinimizeWindow:
+            case PhotinoMenuItemRole::CloseWindow:
+            case PhotinoMenuItemRole::ToggleFullScreen:
+            case PhotinoMenuItemRole::Reload:
+            case PhotinoMenuItemRole::OpenDevTools:
+            case PhotinoMenuItemRole::ZoomIn:
+            case PhotinoMenuItemRole::ZoomOut:
+            case PhotinoMenuItemRole::ResetZoom:
+            case PhotinoMenuItemRole::MaximizeWindow:
+            // Special
+            case PhotinoMenuItemRole::AppMenu:
+            case PhotinoMenuItemRole::WindowMenu:
+            case PhotinoMenuItemRole::HelpMenu:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    bool IsValidShortcutModifiers(PhotinoMenuShortcutModifiers modifiers) noexcept
+    {
+        constexpr int32_t all =
+            static_cast<int32_t>(PhotinoMenuShortcutModifiers::Control) |
+            static_cast<int32_t>(PhotinoMenuShortcutModifiers::Alt) |
+            static_cast<int32_t>(PhotinoMenuShortcutModifiers::Shift) |
+            static_cast<int32_t>(PhotinoMenuShortcutModifiers::Meta) |
+            static_cast<int32_t>(PhotinoMenuShortcutModifiers::Primary);
+
+        const int32_t value = static_cast<int32_t>(modifiers);
+        return value >= 0 && (value & ~all) == 0;
+    }
+
+    // Shortcut contract: null or empty means "no shortcut", otherwise one printable character
+    // without Shift on the US layout, or a name from the closed list (enter, tab, escape,
+    // space, backspace, delete, insert, arrows, home, end, pageup, pagedown, plus, minus, f1..f24).
+    bool IsValidShortcutKey(Utf8String key)
+    {
+        if (!key || *key == '\0')
+            return true;
+
+        const std::string value(key);
+        if (value.size() == 1)
+            return IsAllowedShortcutCharacter(LowerAscii(value[0]));
+
+        return IsNamedShortcut(value);
+    }
 }
 
 void PhotinoX::Native::ClearMenuModel(MenuModel& model) noexcept
@@ -71,61 +135,80 @@ void PhotinoX::Native::ClearMenuModel(MenuModel& model) noexcept
     model.Strings.clear();
 }
 
-void PhotinoX::Native::FillMenuModel(MenuModel& model, const PhotinoMenuItemInitParams* items, int32_t count)
+PhotinoMenuItemInitParams* PhotinoX::Native::FindMenuModelItem(MenuModel& model, int32_t commandId) noexcept
 {
-    ClearMenuModel(model);
+    if (commandId <= 0)
+        return nullptr;
 
-    if (!items || count <= 0)
-        return;
-
-    const size_t itemCount = static_cast<size_t>(count);
-
-    // Pass 1: every string. The vector is sized before the items point into it, so no
-    // reallocation can invalidate those pointers afterwards.
-    for (int32_t index = 0; index < count; ++index)
+    for (PhotinoMenuItemInitParams& item : model.Items)
     {
-        const PhotinoMenuItemInitParams& item = items[index];
-
-        if (item.Id && *item.Id)
-            model.Strings.emplace_back(item.Id);
-        if (item.Text && *item.Text)
-            model.Strings.emplace_back(item.Text);
-        if (item.ShortcutKey && *item.ShortcutKey)
-            model.Strings.emplace_back(item.ShortcutKey);
+        if (item.Type != PhotinoMenuItemType::Separator && item.CommandId == commandId)
+            return &item;
     }
 
-    // Pass 2: the items, pointing at the strings stored above in the same order. If a string
-    // field is added to the ABI, both loops have to learn about it — nothing else.
-    model.Items.reserve(itemCount);
-    size_t stringIndex = 0;
-
-    for (int32_t index = 0; index < count; ++index)
-    {
-        PhotinoMenuItemInitParams item = items[index];
-
-        if (item.Id && *item.Id)
-            item.Id = model.Strings[stringIndex++].c_str();
-        if (item.Text && *item.Text)
-            item.Text = model.Strings[stringIndex++].c_str();
-        if (item.ShortcutKey && *item.ShortcutKey)
-            item.ShortcutKey = model.Strings[stringIndex++].c_str();
-
-        model.Items.push_back(item);
-    }
-
-    assert(stringIndex == model.Strings.size());
+    return nullptr;
 }
 
-bool PhotinoX::Native::IsValidShortcutKey(Utf8String key)
+bool PhotinoX::Native::SetMenuModelItemText(MenuModel& model, PhotinoMenuItemInitParams& item, const char* text)
 {
-    if (!key || *key == '\0')
-        return true;
+    if (!text || *text == '\0')
+        return false;
 
-    const std::string value(key);
-    if (value.size() == 1)
-        return IsAllowedShortcutCharacter(LowerAscii(value[0]));
+    // The deque keeps pointers to the strings already in the model valid, so the copy can be
+    // appended without touching any other node.
+    model.Strings.emplace_back(text);
+    item.Text = model.Strings.back().c_str();
+    return true;
+}
 
-    return IsNamedShortcut(value);
+void PhotinoX::Native::FillMenuModel(MenuModel& model, const PhotinoMenuItemInitParams* items, int32_t count)
+{
+    // Built aside and swapped in at the end: a failed allocation leaves the old model intact.
+    MenuModel replacement;
+
+    if (items && count > 0)
+    {
+        const size_t itemCount = static_cast<size_t>(count);
+
+        // Pass 1: every string. The vector is sized before the items point into it, so no
+        // reallocation can invalidate those pointers afterwards.
+        for (int32_t index = 0; index < count; ++index)
+        {
+            const PhotinoMenuItemInitParams& item = items[index];
+
+            if (item.Id && *item.Id)
+                replacement.Strings.emplace_back(item.Id);
+            if (item.Text && *item.Text)
+                replacement.Strings.emplace_back(item.Text);
+            if (item.ShortcutKey && *item.ShortcutKey)
+                replacement.Strings.emplace_back(item.ShortcutKey);
+        }
+
+        // Pass 2: the items, pointing at the strings stored above in the same order. If a string
+        // field is added to the ABI, both loops have to learn about it — nothing else.
+        replacement.Items.reserve(itemCount);
+        size_t stringIndex = 0;
+
+        for (int32_t index = 0; index < count; ++index)
+        {
+            PhotinoMenuItemInitParams item = items[index];
+
+            if (item.Id && *item.Id)
+                item.Id = replacement.Strings[stringIndex++].c_str();
+            if (item.Text && *item.Text)
+                item.Text = replacement.Strings[stringIndex++].c_str();
+            if (item.ShortcutKey && *item.ShortcutKey)
+                item.ShortcutKey = replacement.Strings[stringIndex++].c_str();
+
+            replacement.Items.push_back(item);
+        }
+
+        assert(stringIndex == replacement.Strings.size());
+    }
+
+    // Swapping both containers together keeps the pointers in Items pointing at the same
+    // strings, now owned by model.
+    model.Swap(replacement);
 }
 
 bool PhotinoX::Native::ValidateMenuTree(const PhotinoMenuItemInitParams* items, int32_t count)
@@ -148,6 +231,11 @@ bool PhotinoX::Native::ValidateMenuTree(const PhotinoMenuItemInitParams* items, 
         if (item.Size != static_cast<int32_t>(sizeof(PhotinoMenuItemInitParams)))
             return false;
         if (item.AbiVersion != PhotinoMenuItemInitParams::NativeAbiVersion)
+            return false;
+
+        if (!IsValidRole(item.Role))
+            return false;
+        if (!IsValidShortcutModifiers(item.ShortcutModifiers))
             return false;
 
         if (item.ParentIndex < -1 || item.ParentIndex >= index)
@@ -247,8 +335,14 @@ bool PhotinoX::Native::ValidateMenuTree(const PhotinoMenuItemInitParams* items, 
     return true;
 }
 
-bool PhotinoX::Native::IsRoleUnsupported(PhotinoMenuItemRole role) noexcept
+bool PhotinoX::Native::IsRoleSupported(PhotinoMenuItemRole role) noexcept
 {
+    if (!IsValidRole(role))
+        return false;
+
+#if defined(__APPLE__)
+    return role != PhotinoMenuItemRole::OpenDevTools;
+#elif defined(_WIN32) || defined(__linux__)
     switch (role)
     {
         case PhotinoMenuItemRole::Undo:
@@ -262,10 +356,32 @@ bool PhotinoX::Native::IsRoleUnsupported(PhotinoMenuItemRole role) noexcept
         case PhotinoMenuItemRole::HideOthers:
         case PhotinoMenuItemRole::ShowAll:
         case PhotinoMenuItemRole::BringAllToFront:
-            return true;
-        default:
             return false;
+        default:
+            return true;
     }
+#else
+    return false;
+#endif
+}
+
+PhotinoMenuItemRoleFlags PhotinoX::Native::GetMenuItemRoleFlags(PhotinoMenuItemRole role) noexcept
+{
+    if (!IsValidRole(role))
+        return PhotinoMenuItemRoleFlags::None;
+
+    uint32_t flags = static_cast<uint32_t>(PhotinoMenuItemRoleFlags::Known);
+
+    if (IsRoleSupported(role))
+        flags |= static_cast<uint32_t>(PhotinoMenuItemRoleFlags::Supported);
+
+    if (IsContainerRole(role))
+        flags |= static_cast<uint32_t>(PhotinoMenuItemRoleFlags::Container);
+
+    if (IsFrameworkRole(role))
+        flags |= static_cast<uint32_t>(PhotinoMenuItemRoleFlags::Framework);
+
+    return static_cast<PhotinoMenuItemRoleFlags>(flags);
 }
 
 PhotinoX::Native::PhotinoMenuRoleShortcut PhotinoX::Native::EffectiveShortcut(const PhotinoMenuItemInitParams& item) noexcept

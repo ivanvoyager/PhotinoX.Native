@@ -30,6 +30,14 @@ namespace PhotinoX::Native
         explicit WebView2AttachToken(DWORD threadId) noexcept : ThreadId(threadId) {}
     };
 
+    struct MenuItemLocation final
+    {
+        HMENU Parent = nullptr;
+        UINT Position = 0;
+        bool ShortcutText = false;
+        bool TopLevelCommand = false; // the item is a one-item popup in the menu bar
+    };
+
     struct WindowsState
     {
         // --- window ---
@@ -80,7 +88,7 @@ namespace PhotinoX::Native
         HRESULT webViewAttachErrorCode = S_OK;
 
         // --- menu ---
-        // Menu installed through PhotinoWindow_SetMenu. Empty means the window shows the
+        // Menu installed through Photino_SetMenu. Empty means the window shows the
         // application menu instead.
         MenuModel menuModel;
 
@@ -97,6 +105,10 @@ namespace PhotinoX::Native
         // Role of every commandId in the menu currently installed, so WM_COMMAND can tell a
         // framework role from a plain command without walking the model.
         std::unordered_map<int32_t, PhotinoMenuItemRole> menuRoles;
+
+        // Position of every menu node in the live HMENU, so runtime state updates reach the
+        // item without walking the model tree.
+        std::unordered_map<int32_t, MenuItemLocation> menuItemLocations;
     };
 }
 

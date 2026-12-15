@@ -35,7 +35,7 @@ namespace PhotinoX::Native
         // of the window, exactly as before.
         GtkWidget* menuContainer = nullptr;
 
-        // Menu installed through PhotinoWindow_SetMenu. Empty means the window shows the
+        // Menu installed through Photino_SetMenu. Empty means the window shows the
         // application menu instead.
         MenuModel menuModel;
 
@@ -45,6 +45,10 @@ namespace PhotinoX::Native
         GtkWidget* menuBar = nullptr;
         GtkAccelGroup* accelGroup = nullptr;
         std::unordered_map<int32_t, PhotinoMenuItemRole> menuRoles;
+
+        // Live widget of every commandId of the menu bar, so a runtime state update reaches the
+        // node without walking the widget tree.
+        std::unordered_map<int32_t, GtkWidget*> menuItems;
 
         GdkGeometry hints{};
 

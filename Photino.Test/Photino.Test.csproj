@@ -25,6 +25,7 @@
 
   <ItemGroup Condition="'$(PhotinoX_UseLocalProjects)' == 'true'">
     <Compile Include="$(PhotinoNetSourceDir)\Extensions.cs" Link="src/Extensions.cs" />
+    <Compile Include="$(PhotinoNetSourceDir)\GlobalSuppressions.cs" Link="src/GlobalSuppressions.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\Platform.cs" Link="src/Platform.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\Platform.Linux.cs" Link="src/Platform.Linux.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoDialogEnums.cs" Link="src/PhotinoDialogEnums.cs" />
@@ -42,19 +43,25 @@
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoApplication.Enums.cs" Link="src/PhotinoApplication.Enums.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoApplication.EventArgs.cs" Link="src/PhotinoApplication.EventArgs.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoApplication.Events.cs" Link="src/PhotinoApplication.Events.cs" />
+    <Compile Include="$(PhotinoNetSourceDir)\PhotinoApplication.Extensions.cs" Link="src/PhotinoApplication.Extensions.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoApplication.Fluent.cs" Link="src/PhotinoApplication.Fluent.cs" />
+    <Compile Include="$(PhotinoNetSourceDir)\PhotinoApplication.Fluent.Handlers.cs" Link="src/PhotinoApplication.Fluent.Handlers.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoApplication.Helpers.cs" Link="src/PhotinoApplication.Helpers.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoApplication.Menu.cs" Link="src/PhotinoApplication.Menu.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoApplication.NativeParameters.cs" Link="src/PhotinoApplication.NativeParameters.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoApplication.Notifications.cs" Link="src/PhotinoApplication.Notifications.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoApplication.RuntimeInfo.cs" Link="src/PhotinoApplication.RuntimeInfo.cs" />
+    <Compile Include="$(PhotinoNetSourceDir)\PhotinoApplication.WebView2.cs" Link="src/PhotinoApplication.WebView2.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoDispatcher.cs" Link="src/PhotinoDispatcher.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoDispatcher.States.cs" Link="src/PhotinoDispatcher.States.cs" />
+    <Compile Include="$(PhotinoNetSourceDir)\PhotinoDispatcher.Stats.cs" Link="src/PhotinoDispatcher.Stats.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoMenu.cs" Link="src/PhotinoMenu.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoMenu.Enums.cs" Link="src/PhotinoMenu.Enums.cs" />
+    <Compile Include="$(PhotinoNetSourceDir)\PhotinoMenu.Extensions.cs" Link="src/PhotinoMenu.Extensions.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoMenu.NativeParameters.cs" Link="src/PhotinoMenu.NativeParameters.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoMenuItem.cs" Link="src/PhotinoMenuItem.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoMenuItemCollection.cs" Link="src/PhotinoMenuItemCollection.cs" />
+    <Compile Include="$(PhotinoNetSourceDir)\PhotinoMenuItemCollection.Extensions.cs" Link="src/PhotinoMenuItemCollection.Extensions.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoMenu.Serializer.cs" Link="src/PhotinoMenu.Serializer.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoMenuShortcut.cs" Link="src/PhotinoMenuShortcut.cs" />
     <Compile Include="$(PhotinoNetSourceDir)\PhotinoWindow.Browser.cs" Link="src/PhotinoWindow.Browser.cs" />

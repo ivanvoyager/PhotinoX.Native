@@ -9,18 +9,22 @@
 
 #include "Photino.Menu.h"
 
+#include <deque>
 #include <string>
 #include <vector>
 
 namespace PhotinoX::Native
 {
+    // Owned copy of one menu tree: the flat ABI items plus the strings they point at. Lives in
+    // place in the application or window state and is never copied or moved.
     struct MenuModel final
     {
         // Pointers inside Items point into Strings. The model is filled in two passes — all
-        // strings first, then the items that point at them — so the vector never grows while
-        // those pointers exist and the number of string fields per item does not matter.
+        // strings first, then the items that point at them — so the number of string fields per
+        // item does not matter. A deque keeps pointers to existing strings valid when a runtime
+        // text update appends another one.
         std::vector<PhotinoMenuItemInitParams> Items;
-        std::vector<std::string> Strings;
+        std::deque<std::string> Strings;
 
         MenuModel() = default;
         ~MenuModel() = default;
@@ -34,6 +38,14 @@ namespace PhotinoX::Native
         MenuModel& operator=(MenuModel&&) = delete;
 
         bool Empty() const noexcept { return Items.empty(); }
+
+        // Swaps the tree and the strings it points at with another model. Both containers move
+        // together, so the pointers stored in Items stay valid.
+        void Swap(MenuModel& other) noexcept
+        {
+            Items.swap(other.Items);
+            Strings.swap(other.Strings);
+        }
     };
 
     // Drops the tree and the strings it points at.
@@ -41,7 +53,16 @@ namespace PhotinoX::Native
 
     // Copies the tree and every string it points at. Room for all strings is reserved up
     // front, so the pointers stored in Items stay valid and the caller memory is free after
-    // the call. An empty request (nullptr with count 0) leaves the model empty.
+    // the call. An empty request (nullptr with count 0) leaves the model empty. The model is
+    // replaced only after the copy succeeds, so a failed allocation leaves the old tree intact.
     void FillMenuModel(MenuModel& model, const PhotinoMenuItemInitParams* items, int32_t count);
+
+    // Finds the node of the model that owns the commandId, or nullptr when there is none.
+    // Separators carry 0 and are never found.
+    PhotinoMenuItemInitParams* FindMenuModelItem(MenuModel& model, int32_t commandId) noexcept;
+
+    // Replaces the title of the node with a copy stored in the model. An empty or null text is
+    // rejected, matching the validation of the tree.
+    bool SetMenuModelItemText(MenuModel& model, PhotinoMenuItemInitParams& item, const char* text);
 
 } // namespace PhotinoX::Native

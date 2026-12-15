@@ -24,7 +24,7 @@ namespace PhotinoX::Native
 #endif
     class Photino;
 
-    // Subscription installed through PhotinoApplication_SetMenuItemInvokedCallback: the export
+    // Subscription installed through Photino_SetMenuItemInvokedCallback: the export
     // writes it, the backend reads it when a command is handled, both on the dispatcher thread.
     struct PhotinoMenuItemInvokedCallbackState final
     {
