@@ -54,11 +54,9 @@ NSApplication* PhotinoX::Native::EnsureApplication()
 PhotinoApplication::PhotinoApplication()
     : windows_(*this), pendingInvokes_(*this), platform_(std::make_unique<MacApplicationState>())
 {
-    platform_->appDelegate = [[AppDelegate alloc] init];
-
-    // NSApplication is created only by EnsureApplication(); the delegate stays owned here.
-    NSApplication* application = EnsureApplication();
-    [application setDelegate:platform_->appDelegate];
+    // AppKit is initialized on the main thread by Photino::Register(), menu operations and
+    // InitializeCore(). Instance() may be reached from a background thread through dispatcher
+    // state queries, and creating NSApplication there would violate AppKit threading.
 }
 
 PhotinoApplication::~PhotinoApplication()
@@ -125,6 +123,20 @@ void PhotinoApplication::ValidateInitParams(const PhotinoApplicationInitParams* 
 
 bool PhotinoApplication::InitializeCore() noexcept
 {
+    assert([NSThread isMainThread]);
+    if (![NSThread isMainThread])
+        return false;
+
+    // A window may have been created before Run(), so NSApplication can already exist. The
+    // delegate is owned by this application and must be attached before the loop starts; keep
+    // it across repeated Run() calls instead of replacing it every time.
+    NSApplication* application = EnsureApplication();
+    if (!platform_->appDelegate)
+    {
+        platform_->appDelegate = [[AppDelegate alloc] init];
+        [application setDelegate:platform_->appDelegate];
+    }
+
     return true;
 }
 
