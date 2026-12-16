@@ -88,6 +88,9 @@ namespace
     // Marks a screen that already received the menu bar background provider.
     constexpr char MenuBarBackgroundKey[] = "photinox-menubar-background";
 
+    // Marks the one-item wrapper that the menu bar creates for a top-level Command.
+    constexpr char TopLevelCommandWrapperKey[] = "photinox-top-level-command-wrapper";
+
     void DestroyActivationContext(gpointer data) noexcept
     {
         delete static_cast<ActivationContext*>(data);
@@ -376,6 +379,7 @@ namespace
                                   BuildCommandItem(item, window, roles, items, accelGroup, used));
 
             gtk_menu_item_set_submenu(GTK_MENU_ITEM(menuItem), submenu);
+            g_object_set_data(G_OBJECT(menuItem), TopLevelCommandWrapperKey, GINT_TO_POINTER(1));
             ApplyItemState(menuItem, item);
             gtk_menu_shell_append(GTK_MENU_SHELL(menuBar), menuItem);
         }
@@ -399,6 +403,10 @@ namespace
 
         GtkWidget* container = gtk_menu_get_attach_widget(GTK_MENU(parent));
         if (!container || !GTK_IS_MENU_ITEM(container))
+            return nullptr;
+
+        // A regular top-level submenu has the same shape, so only the marked wrapper counts.
+        if (!g_object_get_data(G_OBJECT(container), TopLevelCommandWrapperKey))
             return nullptr;
 
         GtkWidget* containerParent = gtk_widget_get_parent(container);
