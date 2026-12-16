@@ -13,6 +13,7 @@
 #include <memory>
 
 #include <Windows.h>
+#include <Windowsx.h>
 
 using namespace PhotinoX::Native;
 
@@ -309,6 +310,20 @@ LRESULT CALLBACK WindowProc(const HWND hwnd, const UINT uMsg, const WPARAM wPara
         RefreshNonClientArea(hwnd);
         InvalidateRect(hwnd, nullptr, TRUE);
         return 0;
+    }
+
+    case WM_NCHITTEST:
+    {
+        const auto photino = GetPhotino(hwnd);
+        if (photino)
+        {
+            const POINT cursor{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            LRESULT hitTest = HTNOWHERE;
+            if (TryHitTestChromelessMenuBar(photino, cursor, hitTest))
+                return hitTest;
+        }
+
+        break;
     }
 
     case WM_PAINT:

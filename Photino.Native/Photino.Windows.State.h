@@ -38,6 +38,14 @@ namespace PhotinoX::Native
         bool TopLevelCommand = false; // the item is a one-item popup in the menu bar
     };
 
+    // Mirrors the Linux chromeless settings shape. No public initialization parameter exists
+    // for Windows yet: when one is added, fill this field from initParams in the window
+    // constructor the same way the Linux backend does.
+    struct ChromelessSettings
+    {
+        int ResizeBorderThickness = 8;
+    };
+
     struct WindowsState
     {
         // --- window ---
@@ -49,6 +57,8 @@ namespace PhotinoX::Native
         // --- geometry ---
         WindowSizeLimits sizeLimits;
         int initialShowCommand = SW_SHOWDEFAULT;
+
+        ChromelessSettings chromelessSettings;
 
         // --- window state ---
         PhotinoWindowState initialWindowState = PhotinoWindowState::Normal;

@@ -554,6 +554,96 @@ namespace PhotinoX::Native
     }
 }
 
+bool PhotinoX::Native::TryHitTestChromelessMenuBar(const Photino* window, POINT screenPoint, LRESULT& hitTest) noexcept
+{
+    hitTest = HTNOWHERE;
+
+    if (!window || !window->IsChromeless())
+        return false;
+
+    const HWND hwnd = window->GetHwnd();
+    if (!hwnd || !IsWindow(hwnd))
+        return false;
+
+    const HMENU menu = GetMenu(hwnd);
+    if (!menu)
+        return false;
+
+    MENUBARINFO menuBar{};
+    menuBar.cbSize = sizeof(menuBar);
+    if (!GetMenuBarInfo(hwnd, OBJID_MENU, 0, &menuBar) || !PtInRect(&menuBar.rcBar, screenPoint))
+        return false;
+
+    // Points over a top-level item belong to the menu. The border strips overlap the top of the
+    // first item, so checking the item rectangles first keeps labels clickable.
+    const int itemCount = GetMenuItemCount(menu);
+    for (int index = 0; index < itemCount; ++index)
+    {
+        RECT itemRect{};
+        if (GetMenuItemRect(hwnd, menu, static_cast<UINT>(index), &itemRect) &&
+            PtInRect(&itemRect, screenPoint))
+            return false;
+    }
+
+    if (window->CanBeginResize())
+    {
+        RECT windowRect{};
+        if (GetWindowRect(hwnd, &windowRect))
+        {
+            const int thickness = window->Platform().chromelessSettings.ResizeBorderThickness;
+            UINT dpi = GetDpiForWindow(hwnd);
+            if (dpi == 0)
+                dpi = USER_DEFAULT_SCREEN_DPI;
+
+            const int border = thickness > 0
+                ? MulDiv(thickness, static_cast<int>(dpi), USER_DEFAULT_SCREEN_DPI)
+                : 0;
+            if (border > 0)
+            {
+                const bool onTop = screenPoint.y < windowRect.top + border;
+                const bool onLeft = screenPoint.x < windowRect.left + border;
+                const bool onRight = screenPoint.x >= windowRect.right - border;
+
+                if (onTop && onLeft)
+                {
+                    hitTest = HTTOPLEFT;
+                    return true;
+                }
+                if (onTop && onRight)
+                {
+                    hitTest = HTTOPRIGHT;
+                    return true;
+                }
+                if (onTop)
+                {
+                    hitTest = HTTOP;
+                    return true;
+                }
+                if (onLeft)
+                {
+                    hitTest = HTLEFT;
+                    return true;
+                }
+                if (onRight)
+                {
+                    hitTest = HTRIGHT;
+                    return true;
+                }
+            }
+        }
+    }
+
+    // The empty part of the menu bar behaves like a caption strip, so the OS runs its normal
+    // move loop and handles double-click maximize without any extra mouse handling.
+    if (window->CanBeginDrag())
+    {
+        hitTest = HTCAPTION;
+        return true;
+    }
+
+    return false;
+}
+
 bool PhotinoX::Native::TranslateMenuAccelerator(MSG& message)
 {
     if (!message.hwnd)

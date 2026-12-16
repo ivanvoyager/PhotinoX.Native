@@ -240,6 +240,7 @@ namespace PhotinoX::Native
         bool CanOpenDevTools() const;
 
         // Common platform state predicates
+        bool IsChromeless() const noexcept { return options_.chromeless; }
         bool IsFullScreen() const noexcept;
         bool IsMinimized() const noexcept;
         bool IsMaximized() const noexcept;

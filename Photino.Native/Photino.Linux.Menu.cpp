@@ -188,15 +188,28 @@ namespace
 
     // The menu bar sits above the web view, so it receives the presses and motion that the
     // chromeless resize handlers on the window never see. Asking the shared hit-test first keeps
-    // the edge and corner strips resizable and leaves the rest of the menu bar to GTK.
+    // the edge and corner strips resizable and leaves the rest of the menu bar to GTK. Events
+    // aimed at a menu item (the border strips overlap the top of the first item) stay with GTK
+    // so clicking a label still opens the menu.
+    bool IsMenuBarBackgroundEvent(GtkWidget* widget, GdkEvent* event) noexcept
+    {
+        return gtk_get_event_widget(event) == widget;
+    }
+
     gboolean OnMenuBarButtonPress(GtkWidget* widget, GdkEventButton* event, gpointer self)
     {
         auto* window = static_cast<Photino*>(self);
+        if (!IsMenuBarBackgroundEvent(widget, reinterpret_cast<GdkEvent*>(event)))
+            return FALSE;
+
         return TryBeginWindowResizeFromChild(window, widget, event) ? TRUE : FALSE;
     }
 
     gboolean OnMenuBarMotion(GtkWidget* widget, GdkEventMotion* event, gpointer self)
     {
+        if (!IsMenuBarBackgroundEvent(widget, reinterpret_cast<GdkEvent*>(event)))
+            return FALSE;
+
         TryUpdateWindowResizeCursorFromChild(static_cast<Photino*>(self), widget, event);
         return FALSE;
     }

@@ -20,6 +20,11 @@ namespace PhotinoX::Native
     // and dispatched, so the loop must skip TranslateMessage and DispatchMessage for it.
     bool TranslateMenuAccelerator(MSG& message);
 
+    // Hit test for the menu bar of a chromeless window: border strips resize, the rest of the
+    // empty bar drags like a caption, and points over menu items keep the default handling so
+    // clicking a label still opens the menu.
+    bool TryHitTestChromelessMenuBar(const Photino* window, POINT screenPoint, LRESULT& hitTest) noexcept;
+
     // Matches a key pressed inside the WebView2 window against the accelerators of this window
     // and posts the same WM_COMMAND a click produces. Such keys never reach the message loop
     // because the focused window belongs to the WebView2 process, so this is the only path that
