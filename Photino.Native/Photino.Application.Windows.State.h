@@ -8,7 +8,7 @@ namespace PhotinoX::Native
 {
     struct WindowsApplicationState
     {
-        // Menu installed through PhotinoApplication_SetMainMenu. Empty means windows have no
+        // Menu installed through Photino_SetMenu with a null window. Empty means windows have no
         // menu unless they install one of their own. Every window gets its own HMENU built
         // from this model, so the model outlives any single window.
         MenuModel mainMenuModel;

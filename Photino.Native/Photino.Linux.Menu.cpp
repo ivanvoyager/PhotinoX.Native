@@ -6,8 +6,8 @@
 #include "Photino.Application.Linux.State.h"
 #include "Photino.Linux.Internal.h"
 #include "Photino.Linux.State.h"
+#include "Photino.Menu.Backend.h"
 #include "Photino.Menu.Model.h"
-#include "Photino.Menu.Validation.h"
 #include "Photino.Strings.h"
 #include "Photino.h"
 #include "version.h"
@@ -16,6 +16,7 @@
 #include <unordered_map>
 #include <utility>
 #include <set>
+#include <vector>
 
 using namespace PhotinoX::Native;
 
@@ -36,7 +37,7 @@ namespace
         std::string name;
     };
 
-    gboolean ShowAboutDialog(gpointer data)
+    gboolean ShowAboutDialogIdle(gpointer data)
     {
         auto* request = static_cast<AboutRequest*>(data);
 
@@ -67,15 +68,11 @@ namespace
         request->parent = gtkWindow ? GTK_WINDOW(g_object_ref(gtkWindow)) : nullptr;
 
         // The product identity, not the window title: Windows shows Application.Name in its About
-        // dialog and macOS shows the bundle name, so Linux uses the same value. The window title
-        // stays as the fallback for a caller that left the application name empty.
+        // dialog and macOS shows the bundle name, so Linux uses the same value.
         const PlatformString& applicationName = PhotinoApplication::Instance().GetApplicationName();
-        request->name = !applicationName.empty() ? applicationName : window.GetTitle();
+        request->name = !applicationName.empty() ? applicationName : "PhotinoX";
 
-        if (request->name.empty())
-            request->name = "PhotinoX";
-
-        if (!g_idle_add(ShowAboutDialog, request))
+        if (!g_idle_add(ShowAboutDialogIdle, request))
         {
             if (request->parent)
                 g_object_unref(request->parent);
@@ -168,14 +165,18 @@ namespace
         return result;
     }
 
+    const char* ItemText(const PhotinoMenuItemInitParams& item) noexcept
+    {
+        return item.Text ? item.Text : "";
+    }
+
     // ---- building ----------------------------------------------------------------
 
     using UsedAccelerators = std::set<std::pair<guint, guint>>;
 
     void ApplyItemState(GtkWidget* widget, const PhotinoMenuItemInitParams& item) noexcept
     {
-        if (!item.Enabled || IsRoleUnsupported(item.Role))
-            gtk_widget_set_sensitive(widget, FALSE);
+        gtk_widget_set_sensitive(widget, item.Enabled && IsRoleSupported(item.Role) ? TRUE : FALSE);
     }
 
     void ConnectActivation(GtkWidget* widget, Photino* window, int32_t commandId)
@@ -226,13 +227,9 @@ namespace
                                    static_cast<GdkModifierType>(modifiers), GTK_ACCEL_VISIBLE);
     }
 
-    const char* ItemText(const PhotinoMenuItemInitParams& item) noexcept
-    {
-        return item.Text ? item.Text : "";
-    }
-
     GtkWidget* BuildCommandItem(const PhotinoMenuItemInitParams& item, Photino* window,
                                 std::unordered_map<int32_t, PhotinoMenuItemRole>& roles,
+                                std::unordered_map<int32_t, GtkWidget*>& items,
                                 GtkAccelGroup* accelGroup, UsedAccelerators& used)
     {
         GtkWidget* widget = nullptr;
@@ -249,6 +246,7 @@ namespace
 
         ApplyItemState(widget, item);
         roles[item.CommandId] = item.Role;
+        items[item.CommandId] = widget;
         ConnectActivation(widget, window, item.CommandId);
         AddAccelerator(widget, item, accelGroup, used);
 
@@ -257,6 +255,7 @@ namespace
 
     void AppendChildren(GtkWidget* menu, const MenuModel& model, int32_t parentIndex, Photino* window,
                         std::unordered_map<int32_t, PhotinoMenuItemRole>& roles,
+                        std::unordered_map<int32_t, GtkWidget*>& items,
                         GtkAccelGroup* accelGroup, UsedAccelerators& used)
     {
         const int32_t count = static_cast<int32_t>(model.Items.size());
@@ -278,18 +277,19 @@ namespace
                     GtkWidget* submenuItem = gtk_menu_item_new_with_label(ItemText(item));
                     GtkWidget* submenu = gtk_menu_new();
 
-                    AppendChildren(submenu, model, index, window, roles, accelGroup, used);
+                    AppendChildren(submenu, model, index, window, roles, items, accelGroup, used);
 
                     gtk_menu_item_set_submenu(GTK_MENU_ITEM(submenuItem), submenu);
                     ApplyItemState(submenuItem, item);
                     roles[item.CommandId] = item.Role;
+                    items[item.CommandId] = submenuItem;
                     gtk_menu_shell_append(GTK_MENU_SHELL(menu), submenuItem);
                     break;
                 }
 
                 case PhotinoMenuItemType::Command:
                     gtk_menu_shell_append(GTK_MENU_SHELL(menu),
-                                          BuildCommandItem(item, window, roles, accelGroup, used));
+                                          BuildCommandItem(item, window, roles, items, accelGroup, used));
                     break;
 
                 default:
@@ -300,6 +300,7 @@ namespace
 
     GtkWidget* BuildMenuBar(const MenuModel& model, Photino* window,
                             std::unordered_map<int32_t, PhotinoMenuItemRole>& roles,
+                            std::unordered_map<int32_t, GtkWidget*>& items,
                             GtkAccelGroup* accelGroup)
     {
         GtkWidget* menuBar = gtk_menu_bar_new();
@@ -326,11 +327,12 @@ namespace
                 GtkWidget* menuItem = gtk_menu_item_new_with_label(ItemText(item));
                 GtkWidget* submenu = gtk_menu_new();
 
-                AppendChildren(submenu, model, index, window, roles, accelGroup, used);
+                AppendChildren(submenu, model, index, window, roles, items, accelGroup, used);
 
                 gtk_menu_item_set_submenu(GTK_MENU_ITEM(menuItem), submenu);
                 ApplyItemState(menuItem, item);
                 roles[item.CommandId] = item.Role;
+                items[item.CommandId] = menuItem;
                 gtk_menu_shell_append(GTK_MENU_SHELL(menuBar), menuItem);
                 continue;
             }
@@ -342,7 +344,7 @@ namespace
             GtkWidget* submenu = gtk_menu_new();
 
             gtk_menu_shell_append(GTK_MENU_SHELL(submenu),
-                                  BuildCommandItem(item, window, roles, accelGroup, used));
+                                  BuildCommandItem(item, window, roles, items, accelGroup, used));
 
             gtk_menu_item_set_submenu(GTK_MENU_ITEM(menuItem), submenu);
             ApplyItemState(menuItem, item);
@@ -350,6 +352,31 @@ namespace
         }
 
         return menuBar;
+    }
+
+    // ---- runtime state -----------------------------------------------------------
+
+    // A top-level Command is shown as a one-item submenu: the menu bar draws the container's
+    // label and sensitivity, while the command itself lives inside. Returns the container for
+    // such a command, or nullptr for any other item.
+    GtkWidget* TopLevelCommandContainer(GtkWidget* widget)
+    {
+        if (!widget)
+            return nullptr;
+
+        GtkWidget* parent = gtk_widget_get_parent(widget);
+        if (!parent || !GTK_IS_MENU(parent))
+            return nullptr;
+
+        GtkWidget* container = gtk_menu_get_attach_widget(GTK_MENU(parent));
+        if (!container || !GTK_IS_MENU_ITEM(container))
+            return nullptr;
+
+        GtkWidget* containerParent = gtk_widget_get_parent(container);
+        if (!containerParent || !GTK_IS_MENU_BAR(containerParent))
+            return nullptr;
+
+        return container;
     }
 
     // ---- container ---------------------------------------------------------------
@@ -437,202 +464,138 @@ namespace
 
         platform.menuContainer = nullptr;
     }
+} // namespace
 
-    // ---- roles -------------------------------------------------------------------
-
-    void ExecuteRole(PhotinoMenuItemRole role, Photino& window)
+namespace PhotinoX::Native
+{
+    void UpdateLiveMenuItemEnabled(Photino& window, int32_t commandId, const PhotinoMenuItemInitParams& item)
     {
-        switch (role)
+        LinuxState& platform = window.Platform();
+        if (!platform.menuBar)
+            return;
+
+        const auto found = platform.menuItems.find(commandId);
+        if (found == platform.menuItems.end() || !found->second)
+            return;
+
+        const gboolean sensitive = item.Enabled && IsRoleSupported(item.Role) ? TRUE : FALSE;
+        gtk_widget_set_sensitive(found->second, sensitive);
+
+        if (GtkWidget* container = TopLevelCommandContainer(found->second))
+            gtk_widget_set_sensitive(container, sensitive);
+    }
+
+    void UpdateLiveMenuItemChecked(Photino& window, int32_t commandId, const PhotinoMenuItemInitParams& item)
+    {
+        LinuxState& platform = window.Platform();
+        if (!platform.menuBar)
+            return;
+
+        const auto found = platform.menuItems.find(commandId);
+        if (found == platform.menuItems.end() || !found->second)
+            return;
+
+        if (GTK_IS_CHECK_MENU_ITEM(found->second))
         {
-            case PhotinoMenuItemRole::About:
-                // The toolkit dialog, per the plan: no custom About window. Windows uses the
-                // window title for the same purpose, so Linux does too.
-                ScheduleAboutDialog(window);
-                break;
-
-            case PhotinoMenuItemRole::Quit:
-                PhotinoApplication::Instance().Shutdown(0);
-                break;
-
-            case PhotinoMenuItemRole::CloseWindow:
-                window.Close();
-                break;
-
-            case PhotinoMenuItemRole::MinimizeWindow:
-                // Through the window method, not gtk_window_iconify directly: Minimize() also
-                // records the logical state, which IsMinimized() reports while the compositor
-                // has not delivered the iconified state yet.
-                window.Minimize();
-                break;
-
-            case PhotinoMenuItemRole::ToggleFullScreen:
-            {
-                bool fullScreen = false;
-                window.GetFullScreen(&fullScreen);
-                window.SetFullScreen(!fullScreen);
-                break;
-            }
-
-            case PhotinoMenuItemRole::Reload:
-                window.ReloadWebView();
-                break;
-
-            case PhotinoMenuItemRole::OpenDevTools:
-                window.OpenDevTools();
-                break;
-
-            case PhotinoMenuItemRole::ZoomIn:
-            {
-                int zoom = 100;
-                window.GetZoom(&zoom);
-                window.SetZoom(zoom + 10);
-                break;
-            }
-
-            case PhotinoMenuItemRole::ZoomOut:
-            {
-                int zoom = 100;
-                window.GetZoom(&zoom);
-                window.SetZoom(zoom - 10);
-                break;
-            }
-
-            case PhotinoMenuItemRole::ResetZoom:
-                window.SetZoom(100);
-                break;
-
-            default:
-                // Every other role is either a plain command or created greyed out by
-                // IsRoleUnsupported, so it never reaches this function.
-                break;
+            gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(found->second), item.Checked ? TRUE : FALSE);
+            return;
         }
+
+        if (!item.Checked)
+            return;
+
+        // A plain GtkMenuItem cannot draw a check mark: the menu is rebuilt from the model,
+        // which creates the check item for the new state.
+        ApplyMenuForWindow(&window);
     }
-}
 
-
-bool PhotinoX::Native::SetApplicationMenu(const PhotinoMenuItemInitParams* items, int32_t count)
-{
-    LinuxApplicationState& application = PhotinoApplication::Instance().Platform();
-
-    if (count == 0)
+    void UpdateLiveMenuItemText(Photino& window, int32_t commandId, const PhotinoMenuItemInitParams& item)
     {
-        // Dropping the application menu leaves every window with its own menu, or with none.
-        ClearMenuModel(application.mainMenuModel);
-        ApplyApplicationMenuToWindows();
+        LinuxState& platform = window.Platform();
+        if (!platform.menuBar)
+            return;
+
+        const auto found = platform.menuItems.find(commandId);
+        if (found == platform.menuItems.end() || !found->second)
+            return;
+
+        gtk_menu_item_set_label(GTK_MENU_ITEM(found->second), ItemText(item));
+
+        if (GtkWidget* container = TopLevelCommandContainer(found->second))
+            gtk_menu_item_set_label(GTK_MENU_ITEM(container), ItemText(item));
+    }
+
+    void ShowAboutDialog(Photino& window)
+    {
+        // The toolkit dialog, per the plan: no custom About window. Windows uses the
+        // window title for the same purpose, so Linux does too.
+        ScheduleAboutDialog(window);
+    }
+
+    // Builds the menu from source and installs it on the window. The old menu is replaced only
+    // after the new tree is complete, so a failed build leaves the menu on screen untouched.
+    bool ApplyMenu(Photino* window, const MenuModel& source)
+    {
+        if (!window)
+            return false;
+
+        LinuxState& platform = window->Platform();
+
+        if (source.Empty() || !platform.window)
+        {
+            DestroyWindowMenu(window);
+            ReleaseMenuContainer(*window);
+            return true;
+        }
+
+        const bool hadContainer = platform.menuContainer != nullptr;
+
+        if (!EnsureMenuContainer(*window))
+            return false;
+
+        GtkAccelGroup* accelGroup = gtk_accel_group_new();
+        if (!accelGroup)
+        {
+            if (!hadContainer)
+                ReleaseMenuContainer(*window);
+            return false;
+        }
+
+        std::unordered_map<int32_t, PhotinoMenuItemRole> roles;
+        std::unordered_map<int32_t, GtkWidget*> items;
+
+        GtkWidget* menuBar = BuildMenuBar(source, window, roles, items, accelGroup);
+        if (!menuBar)
+        {
+            g_object_unref(accelGroup);
+            if (!hadContainer)
+                ReleaseMenuContainer(*window);
+            return false;
+        }
+
+        // The new tree is complete: only now the old menu is replaced, so a failed build leaves
+        // the menu on screen untouched.
+        DestroyWindowMenu(window);
+
+        gtk_box_pack_start(GTK_BOX(platform.menuContainer), menuBar, FALSE, FALSE, 0);
+        gtk_box_reorder_child(GTK_BOX(platform.menuContainer), menuBar, 0);
+        gtk_widget_show_all(menuBar);
+
+        // Connected unconditionally: the window is not visible yet when the menu is installed for
+        // the first time, so CanBeginResize() is still false here. Both handlers re-check it and
+        // otherwise leave the event to GTK.
+        gtk_widget_add_events(menuBar, GDK_BUTTON_PRESS_MASK | GDK_POINTER_MOTION_MASK);
+        g_signal_connect(menuBar, "button-press-event", G_CALLBACK(OnMenuBarButtonPress), window);
+        g_signal_connect(menuBar, "motion-notify-event", G_CALLBACK(OnMenuBarMotion), window);
+
+        gtk_window_add_accel_group(GTK_WINDOW(platform.window), accelGroup);
+
+        platform.accelGroup = accelGroup;
+        platform.menuBar = menuBar;
+        platform.menuRoles = std::move(roles);
+        platform.menuItems = std::move(items);
         return true;
     }
-
-    if (!ValidateMenuTree(items, count))
-        return false;
-
-    FillMenuModel(application.mainMenuModel, items, count);
-    ApplyApplicationMenuToWindows();
-
-    return true;
-}
-
-bool PhotinoX::Native::SetWindowMenu(Photino* window, const PhotinoMenuItemInitParams* items, int32_t count)
-{
-    if (!window)
-        return false;
-
-    LinuxState& platform = window->Platform();
-
-    if (count == 0)
-    {
-        ClearMenuModel(platform.menuModel);
-        ApplyMenuForWindow(window);
-        return true;
-    }
-
-    if (!ValidateMenuTree(items, count))
-        return false;
-
-    FillMenuModel(platform.menuModel, items, count);
-    ApplyMenuForWindow(window);
-
-    return true;
-}
-
-void PhotinoX::Native::ApplyMenuForWindow(Photino* window)
-{
-    if (!window)
-        return;
-
-    LinuxState& platform = window->Platform();
-
-    DestroyWindowMenu(window);
-
-    const MenuModel& source = !platform.menuModel.Empty()
-                                  ? platform.menuModel
-                                  : PhotinoApplication::Instance().Platform().mainMenuModel;
-
-    if (source.Empty() || !platform.window)
-    {
-        ReleaseMenuContainer(*window);
-        return;
-    }
-
-    if (!EnsureMenuContainer(*window))
-        return;
-
-    GtkAccelGroup* accelGroup = gtk_accel_group_new();
-    if (!accelGroup)
-        return;
-
-    GtkWidget* menuBar = BuildMenuBar(source, window, platform.menuRoles, accelGroup);
-    if (!menuBar)
-    {
-        g_object_unref(accelGroup);
-        return;
-    }
-
-    gtk_box_pack_start(GTK_BOX(platform.menuContainer), menuBar, FALSE, FALSE, 0);
-    gtk_box_reorder_child(GTK_BOX(platform.menuContainer), menuBar, 0);
-    gtk_widget_show_all(menuBar);
-
-    // Connected unconditionally: the window is not visible yet when the menu is installed for
-    // the first time, so CanBeginResize() is still false here. Both handlers re-check it and
-    // otherwise leave the event to GTK.
-    gtk_widget_add_events(menuBar, GDK_BUTTON_PRESS_MASK | GDK_POINTER_MOTION_MASK);
-    g_signal_connect(menuBar, "button-press-event", G_CALLBACK(OnMenuBarButtonPress), window);
-    g_signal_connect(menuBar, "motion-notify-event", G_CALLBACK(OnMenuBarMotion), window);
-
-    gtk_window_add_accel_group(GTK_WINDOW(platform.window), accelGroup);
-
-    platform.accelGroup = accelGroup;
-    platform.menuBar = menuBar;
-}
-
-void PhotinoX::Native::ApplyApplicationMenuToWindows()
-{
-    for (Photino* window : PhotinoApplication::Instance().Windows())
-        ApplyMenuForWindow(window);
-}
-
-bool PhotinoX::Native::HandleMenuCommand(Photino* window, int32_t commandId)
-{
-    if (!window)
-        return false;
-
-    const LinuxState& platform = window->Platform();
-
-    const auto found = platform.menuRoles.find(commandId);
-    if (found == platform.menuRoles.end())
-        return false;
-
-    if (found->second != PhotinoMenuItemRole::None)
-    {
-        ExecuteRole(found->second, *window);
-        return true;
-    }
-
-    const PhotinoMenuItemInvokedCallbackState subscription =
-        PhotinoApplication::Instance().MenuItemInvokedCallback();
-    if (subscription.callback)
-        subscription.callback(commandId, window->CallbackState(), subscription.state);
-
-    return true;
 }
 
 void PhotinoX::Native::EnsureMenuBarBackground(GdkScreen* screen)
@@ -685,6 +648,7 @@ void PhotinoX::Native::DestroyWindowMenu(Photino* window) noexcept
     }
 
     platform.menuRoles.clear();
+    platform.menuItems.clear();
 }
 
 void PhotinoX::Native::ReleaseWindowMenu(Photino* window) noexcept
@@ -706,6 +670,7 @@ void PhotinoX::Native::ReleaseWindowMenu(Photino* window) noexcept
     platform.menuBar = nullptr;
     platform.menuContainer = nullptr;
     platform.menuRoles.clear();
+    platform.menuItems.clear();
 }
 
 #endif

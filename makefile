@@ -143,6 +143,7 @@ build-photino-linux-x64: generate-version-header | $(DEST_PATH_X64)
 		$(SRC)/Photino.CustomSchemes.cpp \
 		$(SRC)/Photino.Initialization.cpp \
 		$(SRC)/Photino.Menu.cpp \
+		$(SRC)/Photino.Menu.Runtime.cpp \
 		$(SRC)/Photino.WindowState.cpp \
 		$(SRC)/Photino.Application.cpp \
 		$(SRC)/Photino.Application.Callbacks.cpp \
@@ -175,6 +176,7 @@ build-photino-linux-arm64: generate-version-header | $(DEST_PATH_ARM64)
 		$(SRC)/Photino.CustomSchemes.cpp \
 		$(SRC)/Photino.Initialization.cpp \
 		$(SRC)/Photino.Menu.cpp \
+		$(SRC)/Photino.Menu.Runtime.cpp \
 		$(SRC)/Photino.WindowState.cpp \
 		$(SRC)/Photino.Application.cpp \
 		$(SRC)/Photino.Application.Callbacks.cpp \

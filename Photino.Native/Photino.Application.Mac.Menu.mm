@@ -6,7 +6,6 @@
 #include "Photino.Application.Mac.h"
 #include "Photino.Application.Mac.Menu.h"
 #include "Photino.Mac.State.h"
-#include "Photino.Menu.Validation.h"
 #include "Photino.Mac.WindowDelegate.h"
 #include "Photino.Strings.h"
 #include "Photino.h"
@@ -20,6 +19,7 @@
 #include <cstring>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 using namespace PhotinoX::Native;
@@ -66,19 +66,155 @@ using namespace PhotinoX::Native;
 
 namespace
 {
+    // State of the framework default application menu.
+    struct DefaultMenuState final
+    {
+        std::string applicationName;      // name used to retitle the default items; empty until known
+        NSMenuItem* appItem = nil;        // default items retitled with the application name
+        NSMenuItem* aboutItem = nil;
+        NSMenuItem* hideItem = nil;
+        NSMenuItem* quitItem = nil;
+
+        // True while the default menu owns the menu bar.
+        bool IsApplied() const noexcept { return applied.load(); }
+
+        // Marks the default menu as installed.
+        void Attach() noexcept { applied.store(true); }
+
+        // The default menu items are retitled by UpdateApplicationMenuTitles, so they are kept
+        // only while the default menu is the one on screen. Dropping the pointers together with
+        // the "applied" flag is what keeps that state consistent.
+        void Detach() noexcept
+        {
+            applied.store(false);
+            ClearPointers();
+        }
+
+        // Drops the default menu state before a new run.
+        void Reset() noexcept
+        {
+            Detach();
+            applicationName.clear();
+        }
+
+    private:
+        std::atomic<bool> applied{false}; // default menu is installed and owns the menu bar
+
+        // Drops the retitled item pointers.
+        void ClearPointers() noexcept
+        {
+            appItem = nil;
+            aboutItem = nil;
+            hideItem = nil;
+            quitItem = nil;
+        }
+    };
+
+    // Set while a menu built from the model owns the menu bar. The default menu is installed from
+    // the window constructor, which can run after SetMainMenu has already been called, so it must
+    // not replace a custom menu.
+    struct CustomMenuState final
+    {
+        MenuModel Model; // application menu model; empty when no custom menu is set
+
+        // True while a model-built application menu owns the menu bar.
+        bool IsApplied() const noexcept { return applied; }
+
+        // Marks the model-built application menu as installed.
+        void Attach() noexcept { applied = true; }
+
+        // Drops the model and the applied flag.
+        void Detach() noexcept
+        {
+            applied = false;
+            ClearMenuModel(Model);
+        }
+
+        // Restores the applied flag without touching the model.
+        void SetApplied(bool value) noexcept { applied = value; }
+
+    private:
+        bool applied = false; // a model-built application menu owns the menu bar
+    };
+
     // Per-item state of the model-driven menu: NSMenuItem.tag carries the commandId, so
     // everything else the dispatcher needs is looked up by it.
     struct CustomMenuItemInfo final
     {
-        bool enabled = true;
-        PhotinoMenuItemRole role = PhotinoMenuItemRole::None;
+        bool enabled = true; // what validateMenuItem: reports for the item
+        PhotinoMenuItemRole role = PhotinoMenuItemRole::None; // role run by the dispatcher; None = plain command
     };
 
-    std::unordered_map<int32_t, CustomMenuItemInfo>& CustomMenuItemInfos()
+    // What is on screen right now: which window's model (nullptr for the application menu),
+    // whether the default menu is shown, the model revision it was built from, and the per-item
+    // state of that presented tree. Rebuilding on every key window change is wasteful when the
+    // owner and the model did not change.
+    struct MenuPresentationState final
     {
-        static std::unordered_map<int32_t, CustomMenuItemInfo> value;
-        return value;
+        Photino* Window = nullptr;        // window whose menu is shown; nullptr for the application menu
+        bool DefaultMenuShown = false;    // the default application menu is shown
+        uint64_t BuiltRevision = 0;       // ModelRevision value the shown menu was built from
+
+        // Owned by the presented tree; cleared when it is rebuilt.
+        std::unordered_map<int32_t, CustomMenuItemInfo> CustomMenuItemInfos; // per-item state by commandId
+        std::unordered_map<int32_t, NSMenuItem*> LiveMenuItems;              // live items by commandId
+
+        // Drops the per-item state of the shown tree.
+        void ClearItems() noexcept
+        {
+            CustomMenuItemInfos.clear();
+            LiveMenuItems.clear();
+        }
+
+        // Forgets the shown menu and its per-item state.
+        void Reset() noexcept
+        {
+            Window = nullptr;
+            DefaultMenuShown = false;
+            BuiltRevision = 0;
+            ClearItems();
+        }
+
+        // Records the tree that was just installed.
+        void SetBuilt(Photino* window, bool defaultMenuShown, uint64_t revision) noexcept
+        {
+            Window = window;
+            DefaultMenuShown = defaultMenuShown;
+            BuiltRevision = revision;
+        }
+
+        // True when the shown tree is still the one to keep.
+        bool Matches(Photino* window, bool defaultMenuShown, uint64_t revision) const noexcept
+        {
+            return Window == window && DefaultMenuShown == defaultMenuShown && BuiltRevision == revision;
+        }
+    };
+
+    // One process-global block for everything the AppKit menu bar keeps between calls. It is
+    // deliberately not part of MacApplicationState: the menu bar is process-wide and can be
+    // touched from the window constructor or from AppKit callbacks before the application object
+    // exists.
+    struct MacMenuState final
+    {
+        DefaultMenuState DefaultMenu;          // framework default application menu
+        CustomMenuState CustomMenu;            // model-built application menu
+        MenuPresentationState MenuPresentation; // what is on screen right now
+        uint64_t ModelRevision = 0;            // bumped whenever a menu model changes
+    };
+
+    // One process-global state for the AppKit menu bar.
+    MacMenuState& MacMenu()
+    {
+        static MacMenuState state;
+        return state;
     }
+
+    DefaultMenuState& DefaultMenu() { return MacMenu().DefaultMenu; }
+    CustomMenuState& CustomMenu() { return MacMenu().CustomMenu; }
+    MenuPresentationState& MenuPresentation() { return MacMenu().MenuPresentation; }
+    uint64_t& ModelRevision() { return MacMenu().ModelRevision; }
+    std::unordered_map<int32_t, CustomMenuItemInfo>& CustomMenuItemInfos() { return MacMenu().MenuPresentation.CustomMenuItemInfos; }
+    std::unordered_map<int32_t, NSMenuItem*>& LiveMenuItems() { return MacMenu().MenuPresentation.LiveMenuItems; }
 
     // Defined with the menu model code below; declared here for the dispatcher.
     Photino* KeyWindowPhotino();
@@ -116,7 +252,9 @@ namespace
     if (!subscription.callback)
         return;
 
-    subscription.callback(static_cast<int32_t>(sender.tag), nullptr, subscription.state);
+    // The presented tree belongs to one window, or to the application menu when it is null.
+    Photino* const owner = MenuPresentation().Window;
+    subscription.callback(static_cast<int32_t>(sender.tag), owner ? owner->CallbackState() : nullptr, subscription.state);
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem*)item
@@ -143,68 +281,9 @@ namespace
 
 namespace
 {
-    // Process-global on purpose: NSApp.mainMenu outlives a PhotinoApplication
-    // instance, and the menu is installed from the window constructor, which can run
-    // before the application object exists. Main thread only — enforced by the assert
-    // in the entry point.
-    struct DefaultMenuState final
-    {
-        std::atomic<bool> applied{false};
-        std::string applicationName;
-        NSMenuItem* appItem = nil;
-        NSMenuItem* aboutItem = nil;
-        NSMenuItem* hideItem = nil;
-        NSMenuItem* quitItem = nil;
-    };
-
-    DefaultMenuState& MenuState()
-    {
-        static DefaultMenuState state;
-        return state;
-    }
-
-    // Set while a menu built from the model owns the menu bar. The default menu is
-    // installed from the window constructor, which can run after SetMainMenu has already
-    // been called, so it must not replace a custom menu.
-    struct CustomMenuState final
-    {
-        bool applied = false;
-        MenuModel Model;
-    };
-
-    CustomMenuState& CustomMenu()
-    {
-        static CustomMenuState state;
-        return state;
-    }
-
-    // What is on screen right now: which window's model (nullptr for the application menu),
-    // whether the default menu is shown, and the model revision it was built from. Rebuilding
-    // on every key window change is wasteful when the owner and the model did not change.
-    struct MenuPresentationState final
-    {
-        Photino* Window = nullptr;
-        bool Default = false;
-        uint64_t Revision = 0;
-    };
-
-    MenuPresentationState& MenuPresentation()
-    {
-        static MenuPresentationState state;
-        return state;
-    }
-
-    // Bumped whenever a model changes; the presentation is rebuilt only when it differs.
-    uint64_t& MenuRevision()
-    {
-        static uint64_t revision = 0;
-        return revision;
-    }
-
     // Defined next to the menu model code; declared here because the default menu path needs
     // it to rebuild the tree when the application name becomes known.
     Photino* KeyWindowPhotino();
-    void ClearDefaultMenuPointers();
 
     // One action object for the process lifetime; it only carries the app name.
     PhotinoAboutPanelAction* AboutPanelAction()
@@ -395,7 +474,12 @@ namespace
 
     // ---- building from the model ---------------------------------------------------
 
-    NSMenuItem* CreateModelItem(const PhotinoMenuItemInitParams& item)
+    using CustomMenuItemInfoMap = std::unordered_map<int32_t, CustomMenuItemInfo>;
+    using LiveMenuItemMap = std::unordered_map<int32_t, NSMenuItem*>;
+
+    NSMenuItem* CreateModelItem(const PhotinoMenuItemInitParams& item,
+                                CustomMenuItemInfoMap& infos,
+                                LiveMenuItemMap& liveItems)
     {
         if (item.Type == PhotinoMenuItemType::Separator)
             return [NSMenuItem separatorItem];
@@ -407,6 +491,7 @@ namespace
             NSMenuItem* menuItem = [[[NSMenuItem alloc] initWithTitle:text action:nil keyEquivalent:@""] autorelease];
             [menuItem setSubmenu:[[[NSMenu alloc] initWithTitle:text] autorelease]];
             [menuItem setTag:item.CommandId];
+            liveItems[item.CommandId] = menuItem;
 
             return menuItem;
         }
@@ -421,15 +506,13 @@ namespace
         id target = nil;
         bool enabled = item.Enabled;
 
+        if (!IsRoleSupported(item.Role))
+            enabled = false;
+
         if (item.Role == PhotinoMenuItemRole::None || IsFrameworkRole(item.Role))
         {
             action = @selector(handleMenuItem:);
             target = MenuItemDispatcher();
-
-            // OpenDevTools has no macOS implementation: WKWebView cannot open the Web Inspector
-            // programmatically, so the item is created disabled instead of pretending to work.
-            if (item.Role == PhotinoMenuItemRole::OpenDevTools)
-                enabled = false;
         }
         else
         {
@@ -449,16 +532,18 @@ namespace
         {
             // AppKit asks the dispatcher for the state of these items; for AppKit roles the
             // responder chain owns it, so the model flag is ignored there.
-            CustomMenuItemInfos()[item.CommandId] = CustomMenuItemInfo{enabled, item.Role};
+            infos[item.CommandId] = CustomMenuItemInfo{enabled, item.Role};
             [menuItem setEnabled:enabled];
         }
 
+        liveItems[item.CommandId] = menuItem;
         return menuItem;
     }
 
     // Builds the menu bar from the model. Returns nil only when a parent index points at a
     // node without a submenu, which the validator already rejects.
-    NSMenu* BuildMenuTree(const PhotinoMenuItemInitParams* items, int32_t count, NSString* appName, NSMenu** windowMenu, NSMenu** helpMenu)
+    NSMenu* BuildMenuTree(const PhotinoMenuItemInitParams* items, int32_t count, NSString* appName, NSMenu** windowMenu, NSMenu** helpMenu,
+                          CustomMenuItemInfoMap& infos, LiveMenuItemMap& liveItems)
     {
         NSMenu* mainMenu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
         std::vector<NSMenu*> submenus(static_cast<size_t>(count), nil);
@@ -487,7 +572,7 @@ namespace
             if (index < 0)
                 return;
 
-            NSMenuItem* menuItem = CreateModelItem(items[index]);
+            NSMenuItem* menuItem = CreateModelItem(items[index], infos, liveItems);
             [mainMenu addItem:menuItem];
 
             if (items[index].Type == PhotinoMenuItemType::Submenu)
@@ -528,7 +613,7 @@ namespace
             if (!parentMenu)
                 return nil;
 
-            NSMenuItem* menuItem = CreateModelItem(item);
+            NSMenuItem* menuItem = CreateModelItem(item, infos, liveItems);
             [parentMenu addItem:menuItem];
 
             if (item.Type == PhotinoMenuItemType::Submenu)
@@ -593,10 +678,10 @@ namespace
         [appItem setSubmenu:BuildDefaultAppMenu(appName, &appMenuItems)];
         [mainMenu addItem:appItem];
 
-        MenuState().appItem = appItem;
-        MenuState().aboutItem = appMenuItems.About;
-        MenuState().hideItem = appMenuItems.Hide;
-        MenuState().quitItem = appMenuItems.Quit;
+        DefaultMenu().appItem = appItem;
+        DefaultMenu().aboutItem = appMenuItems.About;
+        DefaultMenu().hideItem = appMenuItems.Hide;
+        DefaultMenu().quitItem = appMenuItems.Quit;
 
         NSMenu* editMenu = AddSubmenu(mainMenu, @"Edit");
         AddItem(editMenu, @"Undo", @selector(undo:), @"z");
@@ -618,7 +703,7 @@ namespace
         AddItem(windowMenu, @"Bring All to Front", @selector(arrangeInFront:));
 
         SetAboutPanelApplicationName(appName);
-        MenuState().applicationName = [appName UTF8String];
+        DefaultMenu().applicationName = [appName UTF8String];
 
         [NSApp setWindowsMenu:windowMenu];
         [NSApp setMainMenu:mainMenu];
@@ -628,13 +713,13 @@ namespace
     // Rebuilding with setMainMenu: would drop item state and flicker the menu bar.
     void UpdateApplicationMenuTitles(NSString* appName)
     {
-        [MenuState().appItem setTitle:appName];
-        [MenuState().aboutItem setTitle:[@"About " stringByAppendingString:appName]];
-        [MenuState().hideItem setTitle:[@"Hide " stringByAppendingString:appName]];
-        [MenuState().quitItem setTitle:[@"Quit " stringByAppendingString:appName]];
+        [DefaultMenu().appItem setTitle:appName];
+        [DefaultMenu().aboutItem setTitle:[@"About " stringByAppendingString:appName]];
+        [DefaultMenu().hideItem setTitle:[@"Hide " stringByAppendingString:appName]];
+        [DefaultMenu().quitItem setTitle:[@"Quit " stringByAppendingString:appName]];
 
         SetAboutPanelApplicationName(appName);
-        MenuState().applicationName = [appName UTF8String];
+        DefaultMenu().applicationName = [appName UTF8String];
 
         // Only the item titles change here: macOS keeps drawing the menu bar title
         // from the application name (bundle name), not from the app item's title.
@@ -663,20 +748,20 @@ void PhotinoX::Native::ApplyDefaultApplicationMenu(std::string_view applicationN
         // A menu built from the model owns the menu bar. The default menu is installed from
         // the window constructor, which can run after SetMainMenu has already been called,
         // so remembering the name is all that is left to do here.
-        if (CustomMenu().applied)
+        if (CustomMenu().IsApplied())
         {
             // The name can become known after the model menu was installed: the window
             // constructor runs before Run reads the init params. Rebuilding the tree is what
             // retitles the generated application menu inside it, and nothing keeps pointers
             // into a menu that may already be gone.
             const std::string resolvedName = [appName UTF8String];
-            if (MenuState().applicationName != resolvedName)
+            if (DefaultMenu().applicationName != resolvedName)
             {
-                MenuState().applicationName = resolvedName;
+                DefaultMenu().applicationName = resolvedName;
 
                 // The revision forces the rebuild: the owner and the model did not change, but
                 // the generated application menu inside them has to pick the name up.
-                ++MenuRevision();
+                ++ModelRevision();
 
                 ApplyMenuForWindow(KeyWindowPhotino());
             }
@@ -684,9 +769,9 @@ void PhotinoX::Native::ApplyDefaultApplicationMenu(std::string_view applicationN
             return;
         }
 
-        if (MenuState().applied.load())
+        if (DefaultMenu().IsApplied())
         {
-            if (MenuState().applicationName == [appName UTF8String])
+            if (DefaultMenu().applicationName == [appName UTF8String])
                 return;
 
             UpdateApplicationMenuTitles(appName);
@@ -697,24 +782,20 @@ void PhotinoX::Native::ApplyDefaultApplicationMenu(std::string_view applicationN
 
         // Marked only after the menu is really installed: a failed build must not
         // silently look "applied" on the next call.
-        MenuState().applied.store(true);
+        DefaultMenu().Attach();
     }
 }
 
 void PhotinoX::Native::ResetDefaultApplicationMenuState()
 {
-    MenuState().applied.store(false);
-    MenuState().applicationName.clear();
-
-    ClearDefaultMenuPointers();
+    DefaultMenu().Reset();
 
     // A new run starts from the default menu, and the model items of the previous run are
     // gone together with it.
-    CustomMenu().applied = false;
-    CustomMenuItemInfos().clear();
+    CustomMenu().Detach();
 
-    MenuPresentation() = MenuPresentationState{};
-    ++MenuRevision();
+    MenuPresentation().Reset();
+    ++ModelRevision();
 
     SetAboutPanelApplicationName(nil);
 }
@@ -722,17 +803,6 @@ void PhotinoX::Native::ResetDefaultApplicationMenuState()
 
 namespace
 {
-    // The default menu items are retitled by UpdateApplicationMenuTitles, so they are kept
-    // only while the default menu is the one on screen. Dropping the pointers together with
-    // the "applied" flag is what keeps that state consistent.
-    void ClearDefaultMenuPointers()
-    {
-        MenuState().appItem = nil;
-        MenuState().aboutItem = nil;
-        MenuState().hideItem = nil;
-        MenuState().quitItem = nil;
-    }
-
     Photino* PhotinoForWindow(NSWindow* window)
     {
         if (!window)
@@ -757,14 +827,23 @@ namespace
         return PhotinoForWindow([NSApp mainWindow]);
     }
 
-    void ApplyMenuModel(const MenuModel& model)
+    bool ApplyMenuModel(const MenuModel& model)
     {
+        CustomMenuItemInfoMap infos;
+        LiveMenuItemMap liveItems;
+
         NSMenu* windowMenu = nil;
         NSMenu* helpMenu = nil;
         NSMenu* mainMenu = BuildMenuTree(model.Items.data(), static_cast<int32_t>(model.Items.size()),
-                                         ResolveApplicationName(MenuState().applicationName), &windowMenu, &helpMenu);
+                                         ResolveApplicationName(DefaultMenu().applicationName), &windowMenu, &helpMenu,
+                                         infos, liveItems);
         if (!mainMenu)
-            return;
+            return false;
+
+        // Swapped before installation so any validation AppKit runs while installing the
+        // menu sees the new tree.
+        MenuPresentation().CustomMenuItemInfos = std::move(infos);
+        MenuPresentation().LiveMenuItems = std::move(liveItems);
 
         // Register first: AppKit reads the windows and help menus while the main menu is
         // being installed, and nil clears a registration left by a previous tree.
@@ -773,14 +852,18 @@ namespace
         [NSApp setMainMenu:mainMenu];
 
         // The default menu is gone from the screen together with its item pointers.
-        MenuState().applied.store(false);
-        ClearDefaultMenuPointers();
+        DefaultMenu().Detach();
+        return true;
     }
 
     void ExecuteFrameworkRole(PhotinoMenuItemRole role, Photino& window)
     {
         switch (role)
         {
+            case PhotinoMenuItemRole::MaximizeWindow:
+                window.Maximize();
+                break;
+
             case PhotinoMenuItemRole::Reload:
                 window.ReloadWebView();
                 break;
@@ -811,9 +894,96 @@ namespace
                 break;
         }
     }
+
+    // ---- runtime state -----------------------------------------------------------
+
+    // AppKit roles (About, Quit, Cut and so on) take their enabled state from the responder
+    // chain, so enabling them is refused. Framework roles (Reload, zoom, ...) and plain
+    // commands are driven by validateMenuItem:, submenus are set directly.
+    bool IsAppKitRole(PhotinoMenuItemRole role) noexcept
+    {
+        return role != PhotinoMenuItemRole::None && !IsFrameworkRole(role);
+    }
+
+    void ApplyLiveMenuItemEnabled(int32_t commandId, bool enabled)
+    {
+        const auto found = LiveMenuItems().find(commandId);
+        if (found == LiveMenuItems().end() || !found->second)
+            return;
+
+        NSMenuItem* menuItem = found->second;
+        [menuItem setEnabled:enabled ? YES : NO];
+
+        const auto info = CustomMenuItemInfos().find(commandId);
+        if (info != CustomMenuItemInfos().end())
+            info->second.enabled = enabled;
+    }
+
+    bool ApplyMenuItemEnabled(MenuModel& model, int32_t commandId, bool enabled, bool live)
+    {
+        PhotinoMenuItemInitParams* item = FindMenuModelItem(model, commandId);
+        if (!item || IsContainerRole(item->Role) || IsAppKitRole(item->Role))
+            return false;
+
+        // WKWebView cannot open the Web Inspector programmatically: the item is created
+        // disabled and refusing to enable it keeps that honest.
+        if (enabled && !IsRoleSupported(item->Role))
+            return false;
+
+        item->Enabled = enabled;
+        if (live)
+            ApplyLiveMenuItemEnabled(commandId, enabled);
+        return true;
+    }
+
+    bool ApplyMenuItemChecked(MenuModel& model, int32_t commandId, bool checked, bool live)
+    {
+        PhotinoMenuItemInitParams* item = FindMenuModelItem(model, commandId);
+        if (!item || IsContainerRole(item->Role))
+            return false;
+
+        item->Checked = checked;
+
+        if (live)
+        {
+            const auto found = LiveMenuItems().find(commandId);
+            if (found != LiveMenuItems().end() && found->second)
+                [found->second setState:checked ? NSControlStateValueOn : NSControlStateValueOff];
+        }
+
+        return true;
+    }
+
+    bool ApplyMenuItemText(MenuModel& model, int32_t commandId, const char* text, bool live)
+    {
+        PhotinoMenuItemInitParams* item = FindMenuModelItem(model, commandId);
+        if (!item || IsContainerRole(item->Role))
+            return false;
+
+        if (!SetMenuModelItemText(model, *item, text))
+            return false;
+
+        if (live)
+        {
+            const auto found = LiveMenuItems().find(commandId);
+            if (found != LiveMenuItems().end() && found->second)
+            {
+                NSMenuItem* menuItem = found->second;
+                NSString* const title = ToNSString(ToPlatformString(item->Text));
+                [menuItem setTitle:title];
+                if ([menuItem submenu])
+                    [[menuItem submenu] setTitle:title];
+            }
+        }
+
+        return true;
+    }
 }
 
-void PhotinoX::Native::ApplyMenuForWindow(Photino* window)
+// Applies the menu that belongs to the window: its own model when it has one, otherwise
+// the application menu, otherwise the default menu. nullptr means "no key window" and
+// is used when the application menu changes while no window owns the menu bar.
+bool PhotinoX::Native::ApplyMenuForWindow(Photino* window)
 {
     assert([NSThread isMainThread]);
     if (![NSThread isMainThread])
@@ -825,43 +995,53 @@ void PhotinoX::Native::ApplyMenuForWindow(Photino* window)
 
         assert(NSApp);
         if (!NSApp)
-            return;
+            return false;
 
         Photino* const owner = window != nullptr && !window->Platform().menuModel.Empty() ? window : nullptr;
-        const bool useDefault = owner == nullptr && !(CustomMenu().applied && !CustomMenu().Model.Empty());
+        const bool useDefault = owner == nullptr && !CustomMenu().IsApplied();
 
         MenuPresentationState& presentation = MenuPresentation();
-        const uint64_t revision = MenuRevision();
+        const uint64_t revision = ModelRevision();
 
         // Switching between two windows that have no menus of their own lands on the same
         // menu, so the rebuild is skipped instead of walking the tree again.
-        if (presentation.Window == owner && presentation.Default == useDefault && presentation.Revision == revision)
-            return;
-
-        // The map describes the tree that is on screen, so it is rebuilt together with it.
-        CustomMenuItemInfos().clear();
+        if (presentation.Matches(owner, useDefault, revision))
+            return true;
 
         if (owner)
         {
-            ApplyMenuModel(owner->Platform().menuModel);
-            presentation = MenuPresentationState{owner, false, revision};
-            return;
+            if (ApplyMenuModel(owner->Platform().menuModel))
+            {
+                presentation.SetBuilt(owner, false, revision);
+                return true;
+            }
+            return false;
         }
 
         if (!useDefault)
         {
-            ApplyMenuModel(CustomMenu().Model);
-            presentation = MenuPresentationState{nullptr, false, revision};
-            return;
+            if (ApplyMenuModel(CustomMenu().Model))
+            {
+                presentation.SetBuilt(nullptr, false, revision);
+                return true;
+            }
+            return false;
         }
 
         // Nothing owns the menu bar, so the default menu does.
-        MenuState().applied.store(false);
-        ApplyDefaultApplicationMenu(MenuState().applicationName);
-        presentation = MenuPresentationState{nullptr, true, revision};
+        DefaultMenu().Detach();
+        ApplyDefaultApplicationMenu(DefaultMenu().applicationName);
+        presentation.ClearItems();
+        presentation.SetBuilt(nullptr, true, revision);
+        return true;
     }
 }
 
+// Installs a menu built from the flat model (see Photino.Menu.h).
+//
+// Both return false when the tree is rejected or the new menu cannot be installed; the menu
+// on screen stays unchanged for the window that failed. An empty request (nullptr with
+// count 0) removes the custom menu and falls back to the default.
 bool PhotinoX::Native::SetApplicationMenu(const PhotinoMenuItemInitParams* items, int32_t count)
 {
     assert([NSThread isMainThread]);
@@ -882,13 +1062,19 @@ bool PhotinoX::Native::SetApplicationMenu(const PhotinoMenuItemInitParams* items
         {
             // Removing the custom menu drops its model: whatever the active window owns, or
             // the default menu, takes over.
-            ClearMenuModel(CustomMenu().Model);
-            CustomMenu().applied = false;
+            const bool wasApplied = CustomMenu().IsApplied();
+            MenuModel old;
+            old.Swap(CustomMenu().Model);
+            CustomMenu().SetApplied(false);
 
-            ++MenuRevision();
+            ++ModelRevision();
 
-            MenuState().applied.store(false);
-            ApplyMenuForWindow(KeyWindowPhotino());
+            if (!ApplyMenuForWindow(KeyWindowPhotino()))
+            {
+                CustomMenu().Model.Swap(old);
+                CustomMenu().SetApplied(wasApplied);
+                return false;
+            }
 
             return true;
         }
@@ -896,16 +1082,28 @@ bool PhotinoX::Native::SetApplicationMenu(const PhotinoMenuItemInitParams* items
         if (!ValidateMenuTree(items, count))
             return false;
 
-        FillMenuModel(CustomMenu().Model, items, count);
-        CustomMenu().applied = true;
+        MenuModel replacement;
+        FillMenuModel(replacement, items, count);
 
-        ++MenuRevision();
+        const bool wasApplied = CustomMenu().IsApplied();
+        const std::string previousApplicationName = DefaultMenu().applicationName;
+
+        CustomMenu().Model.Swap(replacement);
+        CustomMenu().Attach();
+
+        ++ModelRevision();
 
         // Remembered because the tree is rebuilt on every key window change, and the
         // generated application menu title comes from it.
-        MenuState().applicationName = [ResolveApplicationName(MenuState().applicationName) UTF8String];
+        DefaultMenu().applicationName = [ResolveApplicationName(DefaultMenu().applicationName) UTF8String];
 
-        ApplyMenuForWindow(KeyWindowPhotino());
+        if (!ApplyMenuForWindow(KeyWindowPhotino()))
+        {
+            CustomMenu().Model.Swap(replacement);
+            CustomMenu().SetApplied(wasApplied);
+            DefaultMenu().applicationName = previousApplicationName;
+            return false;
+        }
 
         return true;
     }
@@ -928,12 +1126,16 @@ bool PhotinoX::Native::SetWindowMenu(Photino* window, const PhotinoMenuItemInitP
 
         if (count == 0)
         {
-            ClearMenuModel(platform.menuModel);
+            MenuModel old;
+            old.Swap(platform.menuModel);
 
-            ++MenuRevision();
+            ++ModelRevision();
 
-            if ([platform.window isKeyWindow])
-                ApplyMenuForWindow(window);
+            if ([platform.window isKeyWindow] && !ApplyMenuForWindow(window))
+            {
+                platform.menuModel.Swap(old);
+                return false;
+            }
 
             return true;
         }
@@ -941,16 +1143,88 @@ bool PhotinoX::Native::SetWindowMenu(Photino* window, const PhotinoMenuItemInitP
         if (!ValidateMenuTree(items, count))
             return false;
 
-        FillMenuModel(platform.menuModel, items, count);
+        MenuModel replacement;
+        FillMenuModel(replacement, items, count);
 
-        ++MenuRevision();
+        platform.menuModel.Swap(replacement);
+
+        ++ModelRevision();
 
         // A menu of a window that is not active yet is applied when it becomes key.
-        if ([platform.window isKeyWindow])
-            ApplyMenuForWindow(window);
+        if ([platform.window isKeyWindow] && !ApplyMenuForWindow(window))
+        {
+            platform.menuModel.Swap(replacement);
+            return false;
+        }
 
         return true;
     }
+}
+
+bool PhotinoX::Native::SetWindowMenuItemEnabled(Photino* window, int32_t commandId, bool enabled)
+{
+    if (!window)
+        return false;
+
+    MacState& platform = window->Platform();
+    if (platform.menuModel.Empty())
+        return false;
+
+    const bool live = MenuPresentation().Window == window;
+    return ApplyMenuItemEnabled(platform.menuModel, commandId, enabled, live);
+}
+
+bool PhotinoX::Native::SetWindowMenuItemChecked(Photino* window, int32_t commandId, bool checked)
+{
+    if (!window)
+        return false;
+
+    MacState& platform = window->Platform();
+    if (platform.menuModel.Empty())
+        return false;
+
+    const bool live = MenuPresentation().Window == window;
+    return ApplyMenuItemChecked(platform.menuModel, commandId, checked, live);
+}
+
+bool PhotinoX::Native::SetWindowMenuItemText(Photino* window, int32_t commandId, const char* text)
+{
+    if (!window)
+        return false;
+
+    MacState& platform = window->Platform();
+    if (platform.menuModel.Empty())
+        return false;
+
+    const bool live = MenuPresentation().Window == window;
+    return ApplyMenuItemText(platform.menuModel, commandId, text, live);
+}
+
+bool PhotinoX::Native::SetApplicationMenuItemEnabled(int32_t commandId, bool enabled)
+{
+    if (!CustomMenu().IsApplied())
+        return false;
+
+    const bool live = MenuPresentation().Window == nullptr && !MenuPresentation().DefaultMenuShown;
+    return ApplyMenuItemEnabled(CustomMenu().Model, commandId, enabled, live);
+}
+
+bool PhotinoX::Native::SetApplicationMenuItemChecked(int32_t commandId, bool checked)
+{
+    if (!CustomMenu().IsApplied())
+        return false;
+
+    const bool live = MenuPresentation().Window == nullptr && !MenuPresentation().DefaultMenuShown;
+    return ApplyMenuItemChecked(CustomMenu().Model, commandId, checked, live);
+}
+
+bool PhotinoX::Native::SetApplicationMenuItemText(int32_t commandId, const char* text)
+{
+    if (!CustomMenu().IsApplied())
+        return false;
+
+    const bool live = MenuPresentation().Window == nullptr && !MenuPresentation().DefaultMenuShown;
+    return ApplyMenuItemText(CustomMenu().Model, commandId, text, live);
 }
 
 #endif

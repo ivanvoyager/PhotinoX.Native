@@ -4,8 +4,8 @@
 
 #include "Photino.Application.h"
 #include "Photino.Application.Windows.State.h"
+#include "Photino.Menu.Backend.h"
 #include "Photino.Menu.Model.h"
-#include "Photino.Menu.Validation.h"
 #include "Photino.Strings.h"
 #include "Photino.Windows.State.h"
 #include "Photino.h"
@@ -17,6 +17,7 @@
 #include <cassert>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #pragma comment(lib, "Shell32.lib")
@@ -25,18 +26,6 @@ using namespace PhotinoX::Native;
 
 namespace
 {
-    UINT MenuItemFlags(const PhotinoMenuItemInitParams& item) noexcept
-    {
-        UINT flags = 0;
-
-        if (!item.Enabled || IsRoleUnsupported(item.Role))
-            flags |= MF_GRAYED;
-        if (item.Checked)
-            flags |= MF_CHECKED;
-
-        return flags;
-    }
-
     // ---- accelerators ------------------------------------------------------------
 
     WORD ShortcutVirtualKey(const std::string& value)
@@ -178,102 +167,6 @@ namespace
 
     // ---- building ----------------------------------------------------------------
 
-    void AppendItems(HMENU menu, const MenuModel& model, int32_t parentIndex,
-                     std::unordered_map<int32_t, PhotinoMenuItemRole>& roles)
-    {
-        const int32_t count = static_cast<int32_t>(model.Items.size());
-
-        for (int32_t index = 0; index < count; ++index)
-        {
-            const PhotinoMenuItemInitParams& item = model.Items[index];
-            if (item.ParentIndex != parentIndex)
-                continue;
-
-            switch (item.Type)
-            {
-                case PhotinoMenuItemType::Separator:
-                    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-                    break;
-
-                case PhotinoMenuItemType::Submenu:
-                {
-                    const HMENU submenu = CreatePopupMenu();
-                    if (!submenu)
-                        break;
-
-                    AppendItems(submenu, model, index, roles);
-
-                    const PlatformString text = ToPlatformString(item.Text);
-                    AppendMenuW(menu, MF_POPUP | MenuItemFlags(item),
-                                reinterpret_cast<UINT_PTR>(submenu), text.c_str());
-                    roles[item.CommandId] = item.Role;
-                    break;
-                }
-
-                case PhotinoMenuItemType::Command:
-                {
-                    const PlatformString text = CommandText(item);
-                    AppendMenuW(menu, MF_STRING | MenuItemFlags(item),
-                                static_cast<UINT_PTR>(item.CommandId), text.c_str());
-                    roles[item.CommandId] = item.Role;
-                    break;
-                }
-
-                default:
-                    break;
-            }
-        }
-    }
-
-    HMENU BuildMenuBar(const MenuModel& model, std::unordered_map<int32_t, PhotinoMenuItemRole>& roles)
-    {
-        const HMENU menuBar = CreateMenu();
-        if (!menuBar)
-            return nullptr;
-
-        const int32_t count = static_cast<int32_t>(model.Items.size());
-
-        for (int32_t index = 0; index < count; ++index)
-        {
-            const PhotinoMenuItemInitParams& item = model.Items[index];
-            if (item.ParentIndex != -1)
-                continue;
-
-            // A separator has no meaning in a menu bar.
-            if (item.Type == PhotinoMenuItemType::Separator)
-                continue;
-
-            const HMENU popup = CreatePopupMenu();
-            if (!popup)
-                continue;
-
-            UINT barFlags = MF_POPUP;
-
-            if (item.Type == PhotinoMenuItemType::Submenu)
-            {
-                AppendItems(popup, model, index, roles);
-                barFlags |= MenuItemFlags(item);
-            }
-            else
-            {
-                // Win32 has no clickable menu bar item: a top-level Command would be drawn and
-                // then ignore every click. It becomes a one-item popup with the same text, id
-                // and role, so the item still runs and its accelerator still works.
-                const PlatformString commandText = CommandText(item);
-                AppendMenuW(popup, MF_STRING | MenuItemFlags(item),
-                            static_cast<UINT_PTR>(item.CommandId), commandText.c_str());
-                barFlags |= MenuItemFlags(item);
-            }
-
-            roles[item.CommandId] = item.Role;
-
-            const PlatformString text = ToPlatformString(item.Text);
-            AppendMenuW(menuBar, barFlags, reinterpret_cast<UINT_PTR>(popup), text.c_str());
-        }
-
-        return menuBar;
-    }
-
     std::vector<ACCEL> BuildAccelerators(const MenuModel& model)
     {
         std::vector<ACCEL> entries;
@@ -306,238 +199,359 @@ namespace
         return entries;
     }
 
-    // Finds the item anywhere in the menu tree: GetMenuItemInfo and GetMenuState only look at the
-    // items of the menu they are given, and commands live in submenus. The state is read from the
-    // live menu, so enabling an item later needs no rebuild of the accelerator table. The result is
-    // true only when the item is there and neither it nor any submenu above it is disabled: the
-    // keyboard must not run what the menu would not offer.
-    bool TryGetMenuItemEnabled(HMENU menu, int32_t commandId, bool& enabled)
+    UINT MenuItemFlags(const PhotinoMenuItemInitParams& item) noexcept
     {
-        const int count = GetMenuItemCount(menu);
+        UINT flags = 0;
 
-        for (int index = 0; index < count; ++index)
+        if (!item.Enabled || !IsRoleSupported(item.Role))
+            flags |= MF_GRAYED;
+        if (item.Checked)
+            flags |= MF_CHECKED;
+
+        return flags;
+    }
+
+    bool AppendItems(HMENU menu, const MenuModel& model, int32_t parentIndex,
+                     std::unordered_map<int32_t, PhotinoMenuItemRole>& roles,
+                     std::unordered_map<int32_t, MenuItemLocation>& locations)
+    {
+        const int32_t count = static_cast<int32_t>(model.Items.size());
+
+        for (int32_t index = 0; index < count; ++index)
         {
-            MENUITEMINFOW info{};
-            info.cbSize = sizeof(info);
-            info.fMask = MIIM_ID | MIIM_STATE | MIIM_SUBMENU;
-
-            if (!GetMenuItemInfoW(menu, static_cast<UINT>(index), TRUE, &info))
+            const PhotinoMenuItemInitParams& item = model.Items[index];
+            if (item.ParentIndex != parentIndex)
                 continue;
 
-            const bool thisEnabled = (info.fState & MFS_DISABLED) == 0;
-
-            if (info.hSubMenu && TryGetMenuItemEnabled(info.hSubMenu, commandId, enabled))
+            switch (item.Type)
             {
-                enabled = enabled && thisEnabled;
-                return true;
-            }
+                case PhotinoMenuItemType::Separator:
+                    if (!AppendMenuW(menu, MF_SEPARATOR, 0, nullptr))
+                        return false;
+                    break;
 
-            if (info.wID == static_cast<UINT>(commandId))
-            {
-                enabled = thisEnabled;
-                return true;
+                case PhotinoMenuItemType::Submenu:
+                {
+                    const HMENU submenu = CreatePopupMenu();
+                    if (!submenu)
+                        return false;
+
+                    if (!AppendItems(submenu, model, index, roles, locations))
+                    {
+                        DestroyMenu(submenu);
+                        return false;
+                    }
+
+                    const int position = GetMenuItemCount(menu);
+                    if (position < 0)
+                    {
+                        DestroyMenu(submenu);
+                        return false;
+                    }
+
+                    const PlatformString text = ToPlatformString(item.Text);
+                    if (!AppendMenuW(menu, MF_POPUP | MenuItemFlags(item),
+                                     reinterpret_cast<UINT_PTR>(submenu), text.c_str()))
+                    {
+                        DestroyMenu(submenu);
+                        return false;
+                    }
+
+                    roles[item.CommandId] = item.Role;
+                    locations[item.CommandId] = MenuItemLocation{menu, static_cast<UINT>(position), false};
+                    break;
+                }
+
+                case PhotinoMenuItemType::Command:
+                {
+                    const int position = GetMenuItemCount(menu);
+                    if (position < 0)
+                        return false;
+
+                    const PlatformString text = CommandText(item);
+                    if (!AppendMenuW(menu, MF_STRING | MenuItemFlags(item),
+                                     static_cast<UINT_PTR>(item.CommandId), text.c_str()))
+                        return false;
+
+                    roles[item.CommandId] = item.Role;
+                    locations[item.CommandId] = MenuItemLocation{menu, static_cast<UINT>(position), true};
+                    break;
+                }
+
+                default:
+                    break;
             }
         }
 
-        return false;
+        return true;
     }
 
-    // ---- roles -------------------------------------------------------------------
-
-    void ExecuteRole(PhotinoMenuItemRole role, Photino& window)
+    HMENU BuildMenuBar(const MenuModel& model, std::unordered_map<int32_t, PhotinoMenuItemRole>& roles,
+                       std::unordered_map<int32_t, MenuItemLocation>& locations)
     {
-        const HWND hwnd = window.GetHwnd();
+        const HMENU menuBar = CreateMenu();
+        if (!menuBar)
+            return nullptr;
 
-        switch (role)
+        const int32_t count = static_cast<int32_t>(model.Items.size());
+
+        for (int32_t index = 0; index < count; ++index)
         {
-            case PhotinoMenuItemRole::About:
-            {
-                // The system dialog, per the plan: no custom About box. Everything it draws except
-                // the caption and the middle line describes Windows, so the application identity
-                // and the framework version go there: the product name from the init params (the
-                // same value the macOS About panel shows), not the window title.
-                const PlatformString& applicationName = PhotinoApplication::Instance().GetApplicationName();
-                const PlatformString& caption = applicationName.empty() ? window.GetTitle() : applicationName;
-                const std::string version = std::string("PhotinoX ") + VER_STR;
-                const PlatformString details = ToPlatformString(version.c_str());
+            const PhotinoMenuItemInitParams& item = model.Items[index];
+            if (item.ParentIndex != -1)
+                continue;
 
-                ShellAboutW(hwnd, caption.empty() ? L"PhotinoX" : caption.c_str(), details.c_str(), nullptr);
-                break;
+            // A separator has no meaning in a menu bar.
+            if (item.Type == PhotinoMenuItemType::Separator)
+                continue;
+
+            const HMENU popup = CreatePopupMenu();
+            if (!popup)
+            {
+                DestroyMenu(menuBar);
+                return nullptr;
             }
 
-            case PhotinoMenuItemRole::Quit:
-                PhotinoApplication::Instance().Shutdown(0);
-                break;
+            UINT barFlags = MF_POPUP;
 
-            case PhotinoMenuItemRole::CloseWindow:
-                window.Close();
-                break;
-
-            case PhotinoMenuItemRole::MinimizeWindow:
-                window.Minimize();
-                break;
-
-            case PhotinoMenuItemRole::ToggleFullScreen:
-                window.SetFullScreen(!window.IsFullScreen());
-                break;
-
-            case PhotinoMenuItemRole::Reload:
-                window.ReloadWebView();
-                break;
-
-            case PhotinoMenuItemRole::OpenDevTools:
-                window.OpenDevTools();
-                break;
-
-            case PhotinoMenuItemRole::ZoomIn:
+            if (item.Type == PhotinoMenuItemType::Submenu)
             {
-                int zoom = 100;
-                window.GetZoom(&zoom);
-                window.SetZoom(zoom + 10);
-                break;
+                if (!AppendItems(popup, model, index, roles, locations))
+                {
+                    DestroyMenu(popup);
+                    DestroyMenu(menuBar);
+                    return nullptr;
+                }
+                barFlags |= MenuItemFlags(item);
+            }
+            else
+            {
+                // Win32 has no clickable menu bar item: a top-level Command would be drawn and
+                // then ignore every click. It becomes a one-item popup with the same text, id
+                // and role, so the item still runs and its accelerator still works.
+                const PlatformString commandText = CommandText(item);
+                if (!AppendMenuW(popup, MF_STRING | MenuItemFlags(item),
+                                 static_cast<UINT_PTR>(item.CommandId), commandText.c_str()))
+                {
+                    DestroyMenu(popup);
+                    DestroyMenu(menuBar);
+                    return nullptr;
+                }
+                barFlags |= MenuItemFlags(item);
             }
 
-            case PhotinoMenuItemRole::ZoomOut:
+            roles[item.CommandId] = item.Role;
+
+            const int barPosition = GetMenuItemCount(menuBar);
+            if (barPosition < 0)
             {
-                int zoom = 100;
-                window.GetZoom(&zoom);
-                window.SetZoom(zoom - 10);
-                break;
+                DestroyMenu(popup);
+                DestroyMenu(menuBar);
+                return nullptr;
             }
 
-            case PhotinoMenuItemRole::ResetZoom:
-                window.SetZoom(100);
-                break;
+            const PlatformString text = ToPlatformString(item.Text);
+            if (!AppendMenuW(menuBar, barFlags, reinterpret_cast<UINT_PTR>(popup), text.c_str()))
+            {
+                DestroyMenu(popup);
+                DestroyMenu(menuBar);
+                return nullptr;
+            }
 
-            default:
-                // Every other role is either a plain command or created greyed out by
-                // IsRoleUnsupported, so it never reaches this function.
-                break;
+            locations[item.CommandId] = MenuItemLocation{menuBar, static_cast<UINT>(barPosition), false,
+                                                         item.Type == PhotinoMenuItemType::Command};
         }
+
+        return menuBar;
     }
-}
 
+    // ---- runtime state -----------------------------------------------------------
 
-bool PhotinoX::Native::SetApplicationMenu(const PhotinoMenuItemInitParams* items, int32_t count)
-{
-    WindowsApplicationState& application = PhotinoApplication::Instance().Platform();
-
-    if (count == 0)
+    bool EffectiveMenuItemEnabled(const PhotinoMenuItemInitParams& item) noexcept
     {
-        // Dropping the application menu leaves every window with its own menu, or with none.
-        ClearMenuModel(application.mainMenuModel);
-        ApplyApplicationMenuToWindows();
-        return true;
+        return item.Enabled && IsRoleSupported(item.Role);
     }
+} // namespace
 
-    if (!ValidateMenuTree(items, count))
-        return false;
-
-    FillMenuModel(application.mainMenuModel, items, count);
-    ApplyApplicationMenuToWindows();
-
-    return true;
-}
-
-bool PhotinoX::Native::SetWindowMenu(Photino* window, const PhotinoMenuItemInitParams* items, int32_t count)
+namespace PhotinoX::Native
 {
-    if (!window)
-        return false;
-
-    WindowsState& platform = window->Platform();
-
-    if (count == 0)
+    void UpdateLiveMenuItemEnabled(Photino& window, int32_t commandId, const PhotinoMenuItemInitParams& item)
     {
-        ClearMenuModel(platform.menuModel);
-        ApplyMenuForWindow(window);
-        return true;
+        WindowsState& platform = window.Platform();
+        if (!platform.hMenu)
+            return;
+
+        const auto found = platform.menuItemLocations.find(commandId);
+        if (found == platform.menuItemLocations.end())
+            return;
+
+        const UINT flags = MF_BYPOSITION | (EffectiveMenuItemEnabled(item) ? MF_ENABLED : MF_GRAYED);
+        EnableMenuItem(found->second.Parent, found->second.Position, flags);
+
+        if (found->second.TopLevelCommand)
+        {
+            const HMENU popup = GetSubMenu(found->second.Parent, static_cast<int>(found->second.Position));
+            if (popup)
+                EnableMenuItem(popup, 0, flags);
+        }
+
+        DrawMenuBar(window.GetHwnd());
     }
 
-    if (!ValidateMenuTree(items, count))
-        return false;
-
-    FillMenuModel(platform.menuModel, items, count);
-    ApplyMenuForWindow(window);
-
-    return true;
-}
-
-void PhotinoX::Native::ApplyMenuForWindow(Photino* window)
-{
-    if (!window)
-        return;
-
-    WindowsState& platform = window->Platform();
-
-    // Detach on a live window first: DestroyWindowMenu only frees the handles and also runs
-    // from WM_NCDESTROY, so the window has to stop showing the menu before that.
-    if (platform.hMenu && platform.hWnd && IsWindow(platform.hWnd))
-        SetMenu(platform.hWnd, nullptr);
-
-    DestroyWindowMenu(window);
-
-    const MenuModel& source = !platform.menuModel.Empty()
-                                  ? platform.menuModel
-                                  : PhotinoApplication::Instance().Platform().mainMenuModel;
-
-    if (source.Empty() || !platform.hWnd || !IsWindow(platform.hWnd))
-        return;
-
-    platform.hMenu = BuildMenuBar(source, platform.menuRoles);
-    if (!platform.hMenu)
-        return;
-
-    platform.accelerators = BuildAccelerators(source);
-    platform.hAccelerators = platform.accelerators.empty()
-                                 ? nullptr
-                                 : CreateAcceleratorTableW(platform.accelerators.data(),
-                                                           static_cast<int>(platform.accelerators.size()));
-
-    SetMenu(platform.hWnd, platform.hMenu);
-
-    // SetMenu does not always recalculate the client area: force it, otherwise the WebView2
-    // child keeps the old bounds and the menu bar covers the top of the page.
-    SetWindowPos(platform.hWnd, nullptr, 0, 0, 0, 0,
-                 SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-    DrawMenuBar(platform.hWnd);
-}
-
-void PhotinoX::Native::ApplyApplicationMenuToWindows()
-{
-    for (Photino* window : PhotinoApplication::Instance().Windows())
-        ApplyMenuForWindow(window);
-}
-
-bool PhotinoX::Native::HandleMenuCommand(Photino* window, int32_t commandId)
-{
-    if (!window)
-        return false;
-
-    const WindowsState& platform = window->Platform();
-
-    const auto found = platform.menuRoles.find(commandId);
-    if (found == platform.menuRoles.end())
-        return false;
-
-    // An accelerator reaches this path for a greyed or missing item, while a click never does: the
-    // menu reports neither. The state is read from the live menu, so enabling an item later needs
-    // no rebuild of the accelerator table, and a command that is not in the menu does not run.
-    bool enabled = false;
-    if (!platform.hMenu || !TryGetMenuItemEnabled(platform.hMenu, commandId, enabled) || !enabled)
-        return true;
-
-    if (found->second != PhotinoMenuItemRole::None)
+    void UpdateLiveMenuItemChecked(Photino& window, int32_t commandId, const PhotinoMenuItemInitParams& item)
     {
-        ExecuteRole(found->second, *window);
-        return true;
+        WindowsState& platform = window.Platform();
+        if (!platform.hMenu)
+            return;
+
+        const auto found = platform.menuItemLocations.find(commandId);
+        if (found == platform.menuItemLocations.end())
+            return;
+
+        const UINT flags = MF_BYPOSITION | (item.Checked ? MF_CHECKED : MF_UNCHECKED);
+        CheckMenuItem(found->second.Parent, found->second.Position, flags);
+
+        if (found->second.TopLevelCommand)
+        {
+            const HMENU popup = GetSubMenu(found->second.Parent, static_cast<int>(found->second.Position));
+            if (popup)
+                CheckMenuItem(popup, 0, flags);
+        }
+
+        DrawMenuBar(window.GetHwnd());
     }
 
-    const PhotinoMenuItemInvokedCallbackState subscription =
-        PhotinoApplication::Instance().MenuItemInvokedCallback();
-    if (subscription.callback)
-        subscription.callback(commandId, window->CallbackState(), subscription.state);
+    void UpdateLiveMenuItemText(Photino& window, int32_t commandId, const PhotinoMenuItemInitParams& item)
+    {
+        WindowsState& platform = window.Platform();
+        if (!platform.hMenu)
+            return;
 
-    return true;
+        const auto found = platform.menuItemLocations.find(commandId);
+        if (found == platform.menuItemLocations.end())
+            return;
+
+        PlatformString text = found->second.ShortcutText
+                                  ? CommandText(item)
+                                  : ToPlatformString(item.Text);
+
+        MENUITEMINFOW info{};
+        info.cbSize = sizeof(info);
+        info.fMask = MIIM_STRING;
+        info.dwTypeData = text.data();
+        info.cch = static_cast<UINT>(text.size());
+        SetMenuItemInfoW(found->second.Parent, found->second.Position, TRUE, &info);
+
+        if (found->second.TopLevelCommand)
+        {
+            const HMENU popup = GetSubMenu(found->second.Parent, static_cast<int>(found->second.Position));
+            if (popup)
+            {
+                PlatformString commandText = CommandText(item);
+                MENUITEMINFOW commandInfo{};
+                commandInfo.cbSize = sizeof(commandInfo);
+                commandInfo.fMask = MIIM_STRING;
+                commandInfo.dwTypeData = commandText.data();
+                commandInfo.cch = static_cast<UINT>(commandText.size());
+                SetMenuItemInfoW(popup, 0, TRUE, &commandInfo);
+            }
+        }
+
+        DrawMenuBar(window.GetHwnd());
+    }
+
+    void ShowAboutDialog(Photino& window)
+    {
+        // The system dialog, per the plan: no custom About box. Everything it draws except
+        // the caption and the middle line describes Windows, so the application identity
+        // and the framework version go there: the product name from the init params (the
+        // same value the macOS About panel shows), not the window title.
+        const HWND hwnd = window.GetHwnd();
+        const PlatformString& applicationName = PhotinoApplication::Instance().GetApplicationName();
+        const PlatformString& caption = applicationName.empty() ? window.GetTitle() : applicationName;
+        const std::string version = std::string("PhotinoX ") + VER_STR;
+        const PlatformString details = ToPlatformString(version.c_str());
+
+        ShellAboutW(hwnd, caption.empty() ? L"PhotinoX" : caption.c_str(), details.c_str(), nullptr);
+    }
+
+    // Builds the menu from source and installs it on the window. The old menu is replaced only
+    // after the new tree is complete, so a failed build leaves the menu on screen untouched.
+    bool ApplyMenu(Photino* window, const MenuModel& source)
+    {
+        if (!window)
+            return false;
+
+        WindowsState& platform = window->Platform();
+
+        if (source.Empty() || !platform.hWnd || !IsWindow(platform.hWnd))
+        {
+            if (platform.hMenu && platform.hWnd && IsWindow(platform.hWnd))
+            {
+                if (!SetMenu(platform.hWnd, nullptr))
+                    return false;
+            }
+
+            DestroyWindowMenu(window);
+            return true;
+        }
+
+        std::unordered_map<int32_t, PhotinoMenuItemRole> roles;
+        std::unordered_map<int32_t, MenuItemLocation> locations;
+
+        HMENU menu = BuildMenuBar(source, roles, locations);
+        if (!menu)
+            return false;
+
+        std::vector<ACCEL> accelerators = BuildAccelerators(source);
+        HACCEL hAccelerators = nullptr;
+        if (!accelerators.empty())
+        {
+            hAccelerators = CreateAcceleratorTableW(accelerators.data(), static_cast<int>(accelerators.size()));
+            if (!hAccelerators)
+            {
+                DestroyMenu(menu);
+                return false;
+            }
+        }
+
+        // Publish the new state before SetMenu: the window may send messages while the menu is
+        // being installed, and a reentrant callback must see the new tree. Roll back on failure.
+        const HMENU oldMenu = platform.hMenu;
+        const HACCEL oldAccelerators = platform.hAccelerators;
+
+        platform.hMenu = menu;
+        platform.hAccelerators = hAccelerators;
+        platform.accelerators.swap(accelerators);
+        platform.menuRoles.swap(roles);
+        platform.menuItemLocations.swap(locations);
+
+        if (!SetMenu(platform.hWnd, menu))
+        {
+            platform.hMenu = oldMenu;
+            platform.hAccelerators = oldAccelerators;
+            platform.accelerators.swap(accelerators);
+            platform.menuRoles.swap(roles);
+            platform.menuItemLocations.swap(locations);
+
+            if (hAccelerators)
+                DestroyAcceleratorTable(hAccelerators);
+            DestroyMenu(menu);
+            return false;
+        }
+
+        if (oldAccelerators)
+            DestroyAcceleratorTable(oldAccelerators);
+        if (oldMenu)
+            DestroyMenu(oldMenu);
+
+        // SetMenu does not always recalculate the client area: force it, otherwise the WebView2
+        // child keeps the old bounds and the menu bar covers the top of the page.
+        SetWindowPos(platform.hWnd, nullptr, 0, 0, 0, 0,
+                     SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        DrawMenuBar(platform.hWnd);
+        return true;
+    }
 }
 
 bool PhotinoX::Native::TranslateMenuAccelerator(MSG& message)
@@ -644,6 +658,7 @@ void PhotinoX::Native::DestroyWindowMenu(Photino* window) noexcept
     }
 
     platform.menuRoles.clear();
+    platform.menuItemLocations.clear();
 }
 
 #endif

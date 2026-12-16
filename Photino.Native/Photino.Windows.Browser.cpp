@@ -39,6 +39,16 @@ namespace
     // checked instead of being implied.
     using WebView2AttachWeakToken = std::weak_ptr<const WebView2AttachToken>;
 
+    // Locking keeps the token alive for the duration of the call: a token that is still
+    // there means the window was alive when the check ran. A live token also means the
+    // callback arrived on the thread that created the window and will destroy it.
+    std::shared_ptr<const WebView2AttachToken> LockWebView2AttachToken(const WebView2AttachWeakToken& token) noexcept
+    {
+        const std::shared_ptr<const WebView2AttachToken> locked = token.lock();
+        assert(!locked || locked->ThreadId == GetCurrentThreadId());
+        return locked;
+    }
+
     template <typename THandler, typename TResult>
     class WebView2CompletionHandler final
         : public RuntimeClass<RuntimeClassFlags<ClassicCom>, FtmBase, THandler>
@@ -52,13 +62,9 @@ namespace
 
         STDMETHOD(Invoke)(HRESULT result, TResult* value) override
         {
-            // Locking keeps the token alive for the duration of the call: a token that is still
-            // there means the window was alive when the check ran.
-            const std::shared_ptr<const WebView2AttachToken> token = token_.lock();
+            const std::shared_ptr<const WebView2AttachToken> token = LockWebView2AttachToken(token_);
             if (!token || !callback_)
                 return result;
-
-            assert(token->ThreadId == GetCurrentThreadId());
 
             return callback_(result, value);
         }
@@ -93,6 +99,28 @@ namespace
     {
         return Make<WebView2CompletionHandler<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler, const wchar_t>>(
             std::move(token), std::move(callback));
+    }
+
+    // Event handlers are subscribed on WebView2 objects, which can still hold a reference to the
+    // handler while the window is being torn down. Keep the same weak-token guard as for
+    // completion handlers: after the Photino object is gone, an event is dropped instead of
+    // calling a stale `this`. A live token also means the event arrived on the window thread,
+    // which is the thread that destroys the window and resets the token.
+    template <typename THandler, typename TCallbackObject, typename... TArgs>
+    ComPtr<THandler> MakeWebView2EventHandler(
+        WebView2AttachWeakToken token,
+        TCallbackObject* object,
+        HRESULT (TCallbackObject::* method)(TArgs...))
+    {
+        return Callback<THandler>(
+            [token, object, method](auto&&... args) -> HRESULT
+            {
+                const std::shared_ptr<const WebView2AttachToken> locked = LockWebView2AttachToken(token);
+                if (!locked)
+                    return S_OK;
+
+                return (object->*method)(args...);
+            });
     }
 
     // The first failure wins: the later steps fail because an earlier one already did.
@@ -1060,35 +1088,40 @@ HRESULT Photino::HandleWebViewControllerCreated(HRESULT result, ICoreWebView2Con
 
     EventRegistrationToken webMessageToken;
     hr = platform_->webViewWindow->add_WebMessageReceived(
-        Callback<ICoreWebView2WebMessageReceivedEventHandler>(this, &Photino::HandleWebMessageReceived)
+        MakeWebView2EventHandler<ICoreWebView2WebMessageReceivedEventHandler>(
+            platform_->webView2AttachToken, this, &Photino::HandleWebMessageReceived)
             .Get(),
         &webMessageToken);
     if (FAILED(hr)) return hr;
 
     EventRegistrationToken navigationStartingToken;
     hr = platform_->webViewWindow->add_NavigationStarting(
-        Callback<ICoreWebView2NavigationStartingEventHandler>(this, &Photino::HandleNavigationStarting)
+        MakeWebView2EventHandler<ICoreWebView2NavigationStartingEventHandler>(
+            platform_->webView2AttachToken, this, &Photino::HandleNavigationStarting)
             .Get(),
         &navigationStartingToken);
     if (FAILED(hr)) return hr;
 
     EventRegistrationToken newWindowRequestedToken;
     hr = platform_->webViewWindow->add_NewWindowRequested(
-        Callback<ICoreWebView2NewWindowRequestedEventHandler>(this, &Photino::HandleNewWindowRequested)
+        MakeWebView2EventHandler<ICoreWebView2NewWindowRequestedEventHandler>(
+            platform_->webView2AttachToken, this, &Photino::HandleNewWindowRequested)
             .Get(),
         &newWindowRequestedToken);
     if (FAILED(hr)) return hr;
 
     EventRegistrationToken contentLoadingToken;
     hr = platform_->webViewWindow->add_ContentLoading(
-        Callback<ICoreWebView2ContentLoadingEventHandler>(this, &Photino::HandleContentLoading)
+        MakeWebView2EventHandler<ICoreWebView2ContentLoadingEventHandler>(
+            platform_->webView2AttachToken, this, &Photino::HandleContentLoading)
             .Get(),
         &contentLoadingToken);
     if (FAILED(hr)) return hr;
 
     EventRegistrationToken navigationCompletedToken;
     hr = platform_->webViewWindow->add_NavigationCompleted(
-        Callback<ICoreWebView2NavigationCompletedEventHandler>(this, &Photino::HandleNavigationCompleted)
+        MakeWebView2EventHandler<ICoreWebView2NavigationCompletedEventHandler>(
+            platform_->webView2AttachToken, this, &Photino::HandleNavigationCompleted)
             .Get(),
         &navigationCompletedToken);
     if (FAILED(hr)) return hr;
@@ -1112,14 +1145,16 @@ HRESULT Photino::HandleWebViewControllerCreated(HRESULT result, ICoreWebView2Con
 
     EventRegistrationToken webResourceRequestedToken;
     hr = platform_->webViewWindow->add_WebResourceRequested(
-        Callback<ICoreWebView2WebResourceRequestedEventHandler>(this, &Photino::HandleWebResourceRequested)
+        MakeWebView2EventHandler<ICoreWebView2WebResourceRequestedEventHandler>(
+            platform_->webView2AttachToken, this, &Photino::HandleWebResourceRequested)
             .Get(),
         &webResourceRequestedToken);
     if (FAILED(hr)) return hr;
 
     EventRegistrationToken permissionRequestedToken;
     hr = platform_->webViewWindow->add_PermissionRequested(
-        Callback<ICoreWebView2PermissionRequestedEventHandler>(this, &Photino::HandlePermissionRequested)
+        MakeWebView2EventHandler<ICoreWebView2PermissionRequestedEventHandler>(
+            platform_->webView2AttachToken, this, &Photino::HandlePermissionRequested)
             .Get(),
         &permissionRequestedToken);
     if (FAILED(hr)) return hr;
@@ -1128,7 +1163,8 @@ HRESULT Photino::HandleWebViewControllerCreated(HRESULT result, ICoreWebView2Con
     // lives in another process, so the thread message loop never sees them.
     EventRegistrationToken acceleratorKeyPressedToken;
     hr = platform_->webViewController->add_AcceleratorKeyPressed(
-        Callback<ICoreWebView2AcceleratorKeyPressedEventHandler>(this, &Photino::HandleAcceleratorKeyPressed)
+        MakeWebView2EventHandler<ICoreWebView2AcceleratorKeyPressedEventHandler>(
+            platform_->webView2AttachToken, this, &Photino::HandleAcceleratorKeyPressed)
             .Get(),
         &acceleratorKeyPressedToken);
     if (FAILED(hr)) return hr;
@@ -1542,6 +1578,10 @@ void Photino::OpenDevTools() const
 
 void Photino::CloseWebView()
 {
+    // The WebView controls are being released: invalidate the token first so queued events or
+    // completions see that the window no longer has a WebView and return without touching it.
+    platform_->webView2AttachToken.reset();
+
     if (platform_->webViewWindow != nullptr)
     {
         platform_->webViewWindow->Stop();
