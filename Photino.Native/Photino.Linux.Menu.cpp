@@ -526,7 +526,13 @@ namespace PhotinoX::Native
 
         if (GTK_IS_CHECK_MENU_ITEM(found->second))
         {
+            // gtk_check_menu_item_set_active() emits "activate" as well as "toggled": without
+            // blocking our handler a programmatic check update re-enters the item command.
+            g_signal_handlers_block_by_func(found->second,
+                                            reinterpret_cast<gpointer>(OnMenuItemActivated), nullptr);
             gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(found->second), item.Checked ? TRUE : FALSE);
+            g_signal_handlers_unblock_by_func(found->second,
+                                              reinterpret_cast<gpointer>(OnMenuItemActivated), nullptr);
             return;
         }
 
