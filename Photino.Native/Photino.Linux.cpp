@@ -201,6 +201,12 @@ namespace
         if (!instance || !widget || !event)
             return FALSE;
 
+        // A menu item under the pointer is not the window border: the menu bar handler leaves
+        // those events to GTK, and the press propagates here with the item as its widget.
+        GtkWidget* target = gtk_get_event_widget(reinterpret_cast<GdkEvent*>(event));
+        if (target && GTK_IS_MENU_ITEM(target))
+            return FALSE;
+
         if (event->button != GDK_BUTTON_PRIMARY)
             return FALSE;
 
@@ -240,6 +246,16 @@ namespace
         auto gdkWindow = gdk_event_get_window(reinterpret_cast<GdkEvent*>(event));
         if (!gdkWindow)
             return FALSE;
+
+        // Same rule as the press: motion that reached the window through a menu item is not the
+        // border. The cursor is reset explicitly here, otherwise the resize cursor set on the
+        // strip beside the items stays visible over them, which share the menu bar window.
+        GtkWidget* target = gtk_get_event_widget(reinterpret_cast<GdkEvent*>(event));
+        if (target && GTK_IS_MENU_ITEM(target))
+        {
+            SetPointerCursor(gdkWindow, nullptr);
+            return FALSE;
+        }
 
         if (!instance->CanBeginResize())
         {
