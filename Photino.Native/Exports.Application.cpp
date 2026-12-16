@@ -35,7 +35,7 @@ extern "C"
 
     PHOTINO_EXPORT bool PhotinoApplication_CheckAccess()
     {
-        return PhotinoApplication::Instance().CheckAccess();
+        return PhotinoApplication::CheckAccess();
     }
 
     PHOTINO_EXPORT bool PhotinoApplication_Invoke(const InvokeStateCallback callback, void* state)

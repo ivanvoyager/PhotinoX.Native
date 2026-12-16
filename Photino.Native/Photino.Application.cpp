@@ -297,7 +297,7 @@ void PhotinoApplication::CompleteShutdown() noexcept
 
 // Dispatcher
 
-bool PhotinoApplication::CheckAccess() const noexcept
+bool PhotinoApplication::CheckAccess() noexcept
 {
     return g_hasDispatcherAccess;
 }

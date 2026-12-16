@@ -15,7 +15,7 @@ namespace
     // the list belongs to the dispatcher thread.
     bool CanAccessList(const PhotinoApplication& application) noexcept
     {
-        return application.CheckAccess() || !application.IsRunning();
+        return PhotinoApplication::CheckAccess() || !application.IsRunning();
     }
 }
 
@@ -72,7 +72,7 @@ void WindowCollection::Unregister(Photino* photino) noexcept
 
 void WindowCollection::CloseAll() noexcept
 {
-    assert(application_.CheckAccess());
+    assert(PhotinoApplication::CheckAccess());
 
     const auto items = items_;
 

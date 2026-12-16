@@ -158,7 +158,9 @@ namespace PhotinoX::Native
         void HandleShutdown(int exitCode, bool force) noexcept;
         void CompleteShutdown() noexcept;
 
-        bool CheckAccess() const noexcept;
+        // Thread-local dispatcher access. Static so that querying it never constructs the
+        // singleton, even when called from an arbitrary thread before Run().
+        static bool CheckAccess() noexcept;
 
         bool Invoke(InvokeStateCallback callback, void* state);
         bool BeginInvoke(InvokeStateCallback callback, ReleaseStateCallback release, void* state) noexcept;

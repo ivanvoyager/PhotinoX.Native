@@ -61,7 +61,7 @@ bool InvokeQueue::Invoke(InvokeStateCallback callback, void* state)
     if (!callback || application_.IsShuttingDown())
         return false;
 
-    if (application_.CheckAccess())
+    if (PhotinoApplication::CheckAccess())
     {
         callback(state);
         return true;
@@ -119,9 +119,9 @@ bool InvokeQueue::HasPending() const noexcept
 
 bool InvokeQueue::Process() noexcept
 {
-    assert(application_.CheckAccess());
+    assert(PhotinoApplication::CheckAccess());
 
-    if (!application_.CheckAccess())
+    if (!PhotinoApplication::CheckAccess())
         return false;
 
     std::deque<PendingInvoke> pendingInvokes;
