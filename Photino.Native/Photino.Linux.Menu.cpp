@@ -202,7 +202,23 @@ namespace
         if (!IsMenuBarBackgroundEvent(widget, reinterpret_cast<GdkEvent*>(event)))
             return FALSE;
 
-        return TryBeginWindowResizeFromChild(window, widget, event) ? TRUE : FALSE;
+        if (TryBeginWindowResizeFromChild(window, widget, event))
+            return TRUE;
+
+        // The strip acts as a title bar: GTK already moves the window from it, so the double
+        // click has to toggle the window state here, the same way the drag region of the web
+        // view does.
+        if (event->type == GDK_2BUTTON_PRESS)
+        {
+            if (window->IsMaximized())
+                window->Restore();
+            else
+                window->Maximize();
+
+            return TRUE;
+        }
+
+        return FALSE;
     }
 
     gboolean OnMenuBarMotion(GtkWidget* widget, GdkEventMotion* event, gpointer self)
