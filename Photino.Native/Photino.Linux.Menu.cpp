@@ -88,8 +88,8 @@ namespace
     // Marks a screen that already received the menu bar background provider.
     constexpr char MenuBarBackgroundKey[] = "photinox-menubar-background";
 
-    // Marks the one-item wrapper that the menu bar creates for a top-level Command.
-    constexpr char TopLevelCommandWrapperKey[] = "photinox-top-level-command-wrapper";
+    // Points a top-level Command to the one-item wrapper the menu bar created for it.
+    constexpr char TopLevelCommandContainerKey[] = "photinox-top-level-command-container";
 
     void DestroyActivationContext(gpointer data) noexcept
     {
@@ -374,12 +374,11 @@ namespace
             // its accelerator. Same choice as the Win32 backend.
             GtkWidget* menuItem = gtk_menu_item_new_with_label(ItemText(item));
             GtkWidget* submenu = gtk_menu_new();
+            GtkWidget* commandWidget = BuildCommandItem(item, window, roles, items, accelGroup, used);
 
-            gtk_menu_shell_append(GTK_MENU_SHELL(submenu),
-                                  BuildCommandItem(item, window, roles, items, accelGroup, used));
-
+            gtk_menu_shell_append(GTK_MENU_SHELL(submenu), commandWidget);
             gtk_menu_item_set_submenu(GTK_MENU_ITEM(menuItem), submenu);
-            g_object_set_data(G_OBJECT(menuItem), TopLevelCommandWrapperKey, GINT_TO_POINTER(1));
+            g_object_set_data(G_OBJECT(commandWidget), TopLevelCommandContainerKey, menuItem);
             ApplyItemState(menuItem, item);
             gtk_menu_shell_append(GTK_MENU_SHELL(menuBar), menuItem);
         }
@@ -397,20 +396,12 @@ namespace
         if (!widget)
             return nullptr;
 
-        GtkWidget* parent = gtk_widget_get_parent(widget);
-        if (!parent || !GTK_IS_MENU(parent))
-            return nullptr;
+        // Only the command recorded by BuildMenuBar() owns a wrapper: an ordinary command
+        // inside a top-level submenu must update on its own.
+        GtkWidget* container = static_cast<GtkWidget*>(
+            g_object_get_data(G_OBJECT(widget), TopLevelCommandContainerKey));
 
-        GtkWidget* container = gtk_menu_get_attach_widget(GTK_MENU(parent));
         if (!container || !GTK_IS_MENU_ITEM(container))
-            return nullptr;
-
-        // A regular top-level submenu has the same shape, so only the marked wrapper counts.
-        if (!g_object_get_data(G_OBJECT(container), TopLevelCommandWrapperKey))
-            return nullptr;
-
-        GtkWidget* containerParent = gtk_widget_get_parent(container);
-        if (!containerParent || !GTK_IS_MENU_BAR(containerParent))
             return nullptr;
 
         return container;
