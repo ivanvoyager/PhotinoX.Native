@@ -13,7 +13,6 @@
 #include <memory>
 
 #include <Windows.h>
-#include <Windowsx.h>
 
 using namespace PhotinoX::Native;
 
@@ -317,10 +316,29 @@ LRESULT CALLBACK WindowProc(const HWND hwnd, const UINT uMsg, const WPARAM wPara
         const auto photino = GetPhotino(hwnd);
         if (photino)
         {
-            const POINT cursor{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            const POINT cursor{static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam))};
             LRESULT hitTest = HTNOWHERE;
             if (TryHitTestChromelessMenuBar(photino, cursor, hitTest))
                 return hitTest;
+        }
+
+        break;
+    }
+
+    case WM_NCLBUTTONDBLCLK:
+    {
+        if (wParam == HTCAPTION)
+        {
+            const auto photino = GetPhotino(hwnd);
+            if (photino && photino->IsChromeless())
+            {
+                if (photino->IsMaximized())
+                    photino->Restore();
+                else
+                    photino->Maximize();
+
+                return 0;
+            }
         }
 
         break;
