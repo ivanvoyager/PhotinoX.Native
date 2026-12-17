@@ -53,6 +53,10 @@ Menus are built natively on Windows (`HMENU`), macOS (`NSMenu` / `NSApp.mainMenu
 
 Linux window menus are drawn as a `GtkMenuBar` inside the window, above the web view. Two consequences for chromeless windows: the menu bar is not a drag handle (dragging works only inside the configured drag regions, which are measured against the web view, so they start below the menu bar), and the window's top few pixels stay a resize border, forwarded from the menu bar so the top edge remains resizable.
 
+## Prepared application dispatch
+
+The application dispatch queue exposes `PhotinoApplication_PrepareRun`, `PhotinoApplication_AbortPreparedRun`, `PhotinoApplication_IsRunGenerationActive`, `PhotinoApplication_BeginInvokePrepared` and `PhotinoApplication_InvokePrepared`. `PrepareRun` opens a preparing phase for a future `Run()` and returns a monotonic run generation. `PhotinoApplication_BeginInvoke` keeps its existing contract and still returns `false` before `Run()`; meanwhile `BeginInvokePrepared` accepts entries carrying the active generation during preparation and while the loop is running. `InvokePrepared` provides synchronous generation-bound delivery through the same queue, unblocking the waiting thread if shutdown releases the entry, and `IsRunGenerationActive` reports whether a generation is still preparing or running. `Run()` adopts the prepared generation and wakes queued entries once the message loop starts. `AbortPreparedRun` invalidates the generation and releases queued entries without invoking them, and a generation from an old run is rejected so its continuations and sends cannot enter a later run.
+
 ## Core (ecosystem)
 
 These repositories provide the managed .NET surface around the native binaries:
