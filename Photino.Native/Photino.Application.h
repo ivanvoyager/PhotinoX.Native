@@ -181,6 +181,12 @@ namespace PhotinoX::Native
         // singleton, even when called from an arbitrary thread before Run().
         static bool CheckAccess() noexcept;
 
+        // Process main-thread check for Run(). Static for the same reason as CheckAccess():
+        // the managed binding queries it before Run() starts and must not construct the
+        // singleton or initialize platform UI state. Windows has no main-thread requirement
+        // (the binding hops to an STA thread), so its implementation reports true.
+        static bool IsMainThread() noexcept;
+
         bool Invoke(InvokeStateCallback callback, void* state);
         bool InvokePrepared(std::uint64_t runGeneration, InvokeStateCallback callback, void* state);
 

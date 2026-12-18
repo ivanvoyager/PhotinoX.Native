@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <string>
 
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include <glib.h>
@@ -177,6 +178,12 @@ PlatformString PhotinoApplication::GetExecutableName() const noexcept
         return "PhotinoX";
 
     return std::filesystem::path(std::string(path.data(), static_cast<std::size_t>(length))).stem().string();
+}
+
+bool PhotinoApplication::IsMainThread() noexcept
+{
+    // The Linux process main thread is the only thread whose kernel thread ID equals the PID.
+    return syscall(SYS_gettid) == static_cast<long>(getpid());
 }
 
 void PhotinoApplication::ValidateInitParams(const PhotinoApplicationInitParams* initParams)

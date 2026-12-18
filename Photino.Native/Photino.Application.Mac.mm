@@ -97,6 +97,11 @@ PlatformString PhotinoApplication::GetExecutableName() const noexcept
     return std::filesystem::path(path).stem().string();
 }
 
+bool PhotinoApplication::IsMainThread() noexcept
+{
+    return [NSThread isMainThread];
+}
+
 void PhotinoApplication::ValidateInitParams(const PhotinoApplicationInitParams* initParams)
 {
     if (!initParams)

@@ -49,6 +49,14 @@ extern "C"
         return PhotinoApplication::CheckAccess();
     }
 
+    // Returns true when the calling thread satisfies Run()'s thread requirement. Static on
+    // purpose: the managed binding checks it before Run(), without constructing the singleton
+    // or initializing platform UI state.
+    PHOTINO_EXPORT bool PhotinoApplication_IsMainThread()
+    {
+        return PhotinoApplication::IsMainThread();
+    }
+
     // Executes callback synchronously on the dispatcher thread and waits for it. Returns false
     // when the application is shutting down, cannot accept the entry, or releases it before it
     // was invoked.

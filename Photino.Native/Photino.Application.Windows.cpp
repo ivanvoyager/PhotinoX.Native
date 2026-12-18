@@ -133,6 +133,13 @@ PlatformString PhotinoApplication::GetExecutableName() const noexcept
     }
 }
 
+bool PhotinoApplication::IsMainThread() noexcept
+{
+    // Windows has no process-main-thread requirement: the managed binding runs the loop on an
+    // STA thread and manages window/thread affinity itself.
+    return true;
+}
+
 void PhotinoApplication::ValidateInitParams(const PhotinoApplicationInitParams* initParams)
 {
     assert(initParams);
