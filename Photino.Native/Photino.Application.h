@@ -10,7 +10,9 @@
 #include "Photino.Application.WindowCollection.h"
 
 #include <atomic>
+#include <cstdint>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 namespace PhotinoX::Native
@@ -35,6 +37,13 @@ namespace PhotinoX::Native
     class PhotinoApplication final
     {
       private:
+#ifdef _WIN32
+        std::unique_ptr<WindowsApplicationState> platform_;
+#elif defined(__linux__)
+        std::unique_ptr<LinuxApplicationState> platform_;
+#elif defined(__APPLE__)
+        std::unique_ptr<MacApplicationState> platform_;
+#endif
         StartupCallback startupCallback_ = nullptr;
         ShutdownRequestedCallback shutdownRequestedCallback_ = nullptr;
         ExitCallback exitCallback_ = nullptr;
@@ -54,31 +63,32 @@ namespace PhotinoX::Native
         WindowCollection windows_;
         InvokeQueue pendingInvokes_;
 
+        std::mutex lifecycleMutex_;
+
+        std::atomic<std::uint64_t> activeRunGeneration_{0};
+        std::atomic<std::uint64_t> nextRunGeneration_{0};
+
         std::atomic_bool isRunning_{false};
+        std::atomic_bool isPreparing_{false};
+        std::atomic_bool isCleaningUp_{false};
         std::atomic_bool isInMainLoop_{false};
         std::atomic_bool isShuttingDown_{false};
         std::atomic_bool shutdownCompleted_{false};
-        std::atomic_int exitCode_{0};
 
         // A shutdown requested before Run() had a loop to shut down. The main window is created
         // before the loop, so a request coming from its callbacks is kept here and taken by the
         // next Run(), which honors it once startup has run.
         std::atomic_bool pendingShutdown_{false};
-        std::atomic_int pendingShutdownExitCode_{0};
         std::atomic_bool pendingShutdownForce_{false};
+        std::atomic_int pendingShutdownExitCode_{0};
+
+        std::atomic_int exitCode_{0};
+
+        mutable bool isShutdownRequested_ = false;
 
         std::atomic_bool notificationsInitialized_{false};
         std::atomic_bool notificationsEnabled_{false};
 
-        mutable bool isShutdownRequested_ = false;
-
-#ifdef _WIN32
-        std::unique_ptr<WindowsApplicationState> platform_;
-#elif defined(__linux__)
-        std::unique_ptr<LinuxApplicationState> platform_;
-#elif defined(__APPLE__)
-        std::unique_ptr<MacApplicationState> platform_;
-#endif
         PhotinoApplication();
         ~PhotinoApplication();
 
@@ -87,8 +97,11 @@ namespace PhotinoX::Native
         void InitializeOptions(const PhotinoApplicationInitParams* initParams);
         void InitializeCallbacks(const PhotinoApplicationInitParams* initParams);
         void InitializeNotificationCallbacks(const PhotinoApplicationInitParams* initParams);
+        void Uninitialize(); // Invoked from Run() -> StopRunning()
 
-        void Uninitialize();
+        bool InitializeNotifications();
+        void UninitializeNotifications() noexcept;
+        int ShowNotificationCore(int notificationId, const PlatformString& title, const PlatformString& body, const PlatformString& iconPath, void* callbackState);
 
 #ifdef __APPLE__
         bool IsAppBundleProcess() const;
@@ -98,20 +111,26 @@ namespace PhotinoX::Native
         // to "PhotinoX" when the executable path cannot be read.
         PlatformString GetExecutableName() const noexcept;
 
-        bool InitializeNotifications();
-        void UninitializeNotifications() noexcept;
-        int ShowNotificationCore(int notificationId, const PlatformString& title, const PlatformString& body, const PlatformString& iconPath, void* callbackState);
+        // --- Methods invoked from Run()
 
-        void RequestPendingInvokes() noexcept;
-        void ReleasePendingInvokes() noexcept;
-        void RequestPendingInvokesCore() noexcept;
-
+        // Core platform-specific
         bool InitializeCore() noexcept;
         int RunCore() noexcept;
         void UninitializeCore() noexcept;
 
-        void RequestShutdownCore(int exitCode, bool force) noexcept;
-        void CompleteShutdownCore(int exitCode) noexcept;
+        void EnterRunningState();
+        void EnterStoppingState() noexcept;         // + invoked from HandleShutdown(), NotifySessionEnding()
+        void StopRunning();
+
+        void RequestPendingInvokes() noexcept;      // + invoked from ProcessPendingInvokes()
+        void ReleasePendingInvokes() noexcept;      // via StopRunning(), + invoked from AbortPreparedRun()
+
+        // --- End methods invoked from Run()
+
+        // Core platform-specific
+        void RequestPendingInvokesCore() noexcept;  // Invoked from RequestPendingInvokes(), BeginInvoke(), BeginInvokePrepared()
+        void RequestShutdownCore(int exitCode, bool force) noexcept;// Invoked from Shutdown()
+        void CompleteShutdownCore(int exitCode) noexcept;           // Invoked from CompleteShutdown()
 
       public:
         static PhotinoApplication& Instance();
@@ -163,7 +182,27 @@ namespace PhotinoX::Native
         static bool CheckAccess() noexcept;
 
         bool Invoke(InvokeStateCallback callback, void* state);
+        bool InvokePrepared(std::uint64_t runGeneration, InvokeStateCallback callback, void* state);
+
         bool BeginInvoke(InvokeStateCallback callback, ReleaseStateCallback release, void* state) noexcept;
+        bool BeginInvokePrepared(std::uint64_t runGeneration, InvokeStateCallback callback, ReleaseStateCallback release, void* state) noexcept;
+
+        bool IsRunGenerationActive(std::uint64_t runGeneration) noexcept;
+
+#ifndef NDEBUG
+        // Number of queued entries waiting for the dispatcher thread. Diagnostic only: the
+        // smoke harness uses it to wait for queue acceptance before aborting a prepared run.
+        std::size_t PendingInvokeCount() const noexcept;
+#endif
+
+        // Opens the preparing phase for a future Run() and returns its generation. The
+        // public BeginInvoke() keeps rejecting operations until Run() starts, while
+        // BeginInvokePrepared() accepts operations for this generation during preparation
+        // and the running loop. AbortPreparedRun() invalidates the generation and releases
+        // operations that never ran.
+        bool PrepareRun(std::uint64_t* runGeneration) noexcept;
+        bool AbortPreparedRun(std::uint64_t runGeneration) noexcept;
+
         void ProcessPendingInvokes() noexcept;
 
         // Notifications

@@ -142,11 +142,13 @@ jobs:
 
   # -------- macOS (universal: x64+arm64) --------
   build-macos:
-    # macos-15: oldest image GitHub provides, and not oversubscribed like
-    # macos-latest. The minimum macOS for consumers comes from
-    # -mmacosx-version-min in the Makefile, not from the image; the step below
-    # fails if the linker wrote a newer minos.
-    runs-on: macos-15
+    # macos-15-intel: the arm64 hosted pool (macos-15, macos-26, macos-latest) is heavily
+    # oversubscribed since macos-latest moved to macOS 26 arm64, so the x64 macOS 15 image
+    # starts promptly. The artifact is the same universal dylib either way: make mac-universal
+    # emits x86_64 and arm64 slices on any host, and the minimum macOS for consumers comes from
+    # -mmacosx-version-min in the Makefile, not from the image; the step below fails if the
+    # linker wrote a newer minos.
+    runs-on: macos-15-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v6

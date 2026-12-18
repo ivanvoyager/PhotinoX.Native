@@ -84,7 +84,43 @@ bool InvokeQueue::Invoke(InvokeStateCallback callback, void* state)
     return !record.canceled;
 }
 
+bool InvokeQueue::InvokePrepared(const std::uint64_t runGeneration, InvokeStateCallback callback, void* state)
+{
+    assert(callback);
+
+    if (!callback || runGeneration == 0)
+        return false;
+
+    // Background path only: PhotinoApplication::InvokePrepared() handles dispatcher-thread
+    // inline delivery after validating the generation, so this path must not execute inline.
+    // BeginInvokePrepared() validates the generation and shutdown state and queues the entry
+    // atomically under the application lifecycle lock, and shutdown or abort releases the
+    // waiting record through ReleaseSyncInvoke().
+    SyncInvokeRecord record{callback, state};
+    std::unique_lock lock(record.mutex);
+
+    if (!application_.BeginInvokePrepared(runGeneration, RunSyncInvoke, ReleaseSyncInvoke, &record))
+        return false;
+
+    record.completionNotifier.wait(lock, [&record]
+    {
+        return record.completed;
+    });
+
+    return !record.canceled;
+}
+
 bool InvokeQueue::Push(InvokeStateCallback callback, ReleaseStateCallback release, void* state) noexcept
+{
+    return PushCore(callback, release, state, true);
+}
+
+bool InvokeQueue::PushPrepared(InvokeStateCallback callback, ReleaseStateCallback release, void* state) noexcept
+{
+    return PushCore(callback, release, state, false);
+}
+
+bool InvokeQueue::PushCore(InvokeStateCallback callback, ReleaseStateCallback release, void* state, const bool requireRunning) noexcept
 {
     assert(callback);
     assert(release);
@@ -98,7 +134,9 @@ bool InvokeQueue::Push(InvokeStateCallback callback, ReleaseStateCallback releas
 
         // Checked under the lock as well: the application can stop between the caller's check
         // and the enqueue, and an entry accepted after that would never be invoked or released.
-        if (!application_.IsRunning() || application_.IsShuttingDown())
+        // The prepared path validates the current run/generation under lifecycleMutex_ before
+        // calling in; Invalidating that generation and ReleaseAll are serialized with that lock.
+        if (requireRunning && (!application_.IsRunning() || application_.IsShuttingDown()))
             return false;
 
         items_.push_back({callback, release, state});
@@ -116,6 +154,14 @@ bool InvokeQueue::HasPending() const noexcept
     std::scoped_lock lock(mutex_);
     return !items_.empty();
 }
+
+#ifndef NDEBUG
+std::size_t InvokeQueue::PendingCount() const noexcept
+{
+    std::scoped_lock lock(mutex_);
+    return items_.size();
+}
+#endif
 
 bool InvokeQueue::Process() noexcept
 {
@@ -142,7 +188,17 @@ bool InvokeQueue::Process() noexcept
     }
 
     for (; iterator != pendingInvokes.end(); ++iterator)
-        iterator->release(iterator->state);
+    {
+        try
+        {
+            iterator->release(iterator->state);
+        }
+        catch (...)
+        {
+            // Release callbacks must not escape a noexcept cleanup path or leave the
+            // application lifecycle stuck in a cleanup state.
+        }
+    }
 
     return true;
 }
@@ -157,5 +213,15 @@ void InvokeQueue::ReleaseAll() noexcept
     }
 
     for (const auto& pendingInvoke : pendingInvokes)
-        pendingInvoke.release(pendingInvoke.state);
+    {
+        try
+        {
+            pendingInvoke.release(pendingInvoke.state);
+        }
+        catch (...)
+        {
+            // Release callbacks must not escape a noexcept cleanup path or leave the
+            // application lifecycle stuck in a cleanup state.
+        }
+    }
 }

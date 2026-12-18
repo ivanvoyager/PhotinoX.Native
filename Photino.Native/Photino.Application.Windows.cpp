@@ -106,7 +106,7 @@ namespace
 } // namespace
 
 PhotinoApplication::PhotinoApplication()
-    : windows_(*this), pendingInvokes_(*this), platform_(std::make_unique<WindowsApplicationState>())
+    : platform_(std::make_unique<WindowsApplicationState>()), windows_(*this), pendingInvokes_(*this)
 {
 }
 

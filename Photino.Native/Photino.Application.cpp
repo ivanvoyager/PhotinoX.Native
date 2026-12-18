@@ -127,50 +127,36 @@ bool PhotinoApplication::IsShuttingDown() const noexcept
 
 int PhotinoApplication::Run(const PhotinoApplicationInitParams* initParams)
 {
-    bool expected = false;
-    if (!isRunning_.compare_exchange_strong(expected, true, std::memory_order_acq_rel))
-        throw std::logic_error("The application is already running.");
+    EnterRunningState();
 
-    Photino::Register();
-
-    InitializeFromInitParams(initParams);
-
-    shutdownCompleted_.store(false, std::memory_order_release);
-    isShuttingDown_.store(false, std::memory_order_release);
-    isInMainLoop_.store(false, std::memory_order_release);
-    exitCode_.store(0, std::memory_order_release);
-
-    // Taken here rather than at the point of use, so that a failed initialization cannot leak
+    // Taken before any operation that can fail, so that a failed initialization cannot leak
     // a request recorded before this Run() into the next one.
-    const bool pendingShutdown = pendingShutdown_.exchange(false, std::memory_order_acq_rel);
     const int pendingShutdownExitCode = pendingShutdownExitCode_.load(std::memory_order_acquire);
+    const bool pendingShutdown = pendingShutdown_.exchange(false, std::memory_order_acq_rel);
     const bool pendingShutdownForce = pendingShutdownForce_.load(std::memory_order_acquire);
 
-    if (notificationsEnabled_.load(std::memory_order_acquire))
-        InitializeNotifications();
-
-    auto stopRunning = [&]
-    {
-        assert(windows_.Empty());
-
-        isShuttingDown_.store(true, std::memory_order_release);
-        ReleasePendingInvokes();
-        UninitializeNotifications();
-        Uninitialize();
-        g_hasDispatcherAccess = false;
-        isRunning_.store(false, std::memory_order_release);
-    };
-
+    bool applicationLoopInitialized = false;
     g_hasDispatcherAccess = true;
 
-    bool applicationLoopInitialized = false;
     try
     {
+        Photino::Register();
+
+        InitializeFromInitParams(initParams);
+
+        shutdownCompleted_.store(false, std::memory_order_release);
+        isShuttingDown_.store(false, std::memory_order_release);
+        isInMainLoop_.store(false, std::memory_order_release);
+        exitCode_.store(0, std::memory_order_release);
+
+        if (notificationsEnabled_.load(std::memory_order_acquire))
+            InitializeNotifications();
+
         if (!InitializeCore())
         {
-            isShuttingDown_.store(true, std::memory_order_release);
+            EnterStoppingState();
             windows_.CloseAll();
-            stopRunning();
+            StopRunning();
             return -1;
         }
         applicationLoopInitialized = true;
@@ -192,7 +178,7 @@ int PhotinoApplication::Run(const PhotinoApplicationInitParams* initParams)
             UninitializeCore();
             applicationLoopInitialized = false;
 
-            stopRunning();
+            StopRunning();
             return exitCode;
         }
 
@@ -208,7 +194,7 @@ int PhotinoApplication::Run(const PhotinoApplicationInitParams* initParams)
         UninitializeCore();
         applicationLoopInitialized = false;
 
-        stopRunning();
+        StopRunning();
 
         return exitCode;
     }
@@ -218,15 +204,91 @@ int PhotinoApplication::Run(const PhotinoApplicationInitParams* initParams)
 
         if (!windows_.Empty())
         {
-            isShuttingDown_.store(true, std::memory_order_release);
+            EnterStoppingState();
             windows_.CloseAll();
         }
 
         if (applicationLoopInitialized)
             UninitializeCore();
 
-        stopRunning();
+        StopRunning();
         throw;
+    }
+}
+
+void PhotinoApplication::EnterRunningState()
+{
+    std::scoped_lock lock(lifecycleMutex_);
+
+    if (isCleaningUp_.load(std::memory_order_acquire))
+        throw std::logic_error("The application is still cleaning up the previous run.");
+
+    if (isRunning_.load(std::memory_order_acquire))
+        throw std::logic_error("The application is already running.");
+
+    if (isPreparing_.load(std::memory_order_acquire))
+    {
+        if (activeRunGeneration_.load(std::memory_order_acquire) == 0)
+            throw std::logic_error("The prepared run has no generation.");
+
+        isPreparing_.store(false, std::memory_order_release);
+    }
+    else
+    {
+        if (activeRunGeneration_.load(std::memory_order_acquire) != 0)
+            throw std::logic_error("The application is already running.");
+
+        std::uint64_t generation = nextRunGeneration_.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (generation == 0)
+            generation = nextRunGeneration_.fetch_add(1, std::memory_order_relaxed) + 1;
+
+        activeRunGeneration_.store(generation, std::memory_order_release);
+    }
+
+    isRunning_.store(true, std::memory_order_release);
+}
+
+void PhotinoApplication::EnterStoppingState() noexcept
+{
+    std::scoped_lock lock(lifecycleMutex_);
+    isShuttingDown_.store(true, std::memory_order_release);
+    activeRunGeneration_.store(0, std::memory_order_release);
+    isPreparing_.store(false, std::memory_order_release);
+}
+
+void PhotinoApplication::StopRunning()
+{
+    assert(windows_.Empty());
+
+    {
+        std::scoped_lock lock(lifecycleMutex_);
+        isShuttingDown_.store(true, std::memory_order_release);
+        activeRunGeneration_.store(0, std::memory_order_release);
+        isPreparing_.store(false, std::memory_order_release);
+        isCleaningUp_.store(true, std::memory_order_release);
+    }
+
+    try
+    {
+        ReleasePendingInvokes();
+        UninitializeNotifications();
+        Uninitialize();
+        g_hasDispatcherAccess = false;
+    }
+    catch (...)
+    {
+        g_hasDispatcherAccess = false;
+
+        std::scoped_lock lock(lifecycleMutex_);
+        isRunning_.store(false, std::memory_order_release);
+        isCleaningUp_.store(false, std::memory_order_release);
+        throw;
+    }
+
+    {
+        std::scoped_lock lock(lifecycleMutex_);
+        isRunning_.store(false, std::memory_order_release);
+        isCleaningUp_.store(false, std::memory_order_release);
     }
 }
 
@@ -234,7 +296,7 @@ int PhotinoApplication::Run(const PhotinoApplicationInitParams* initParams)
 
 void PhotinoApplication::NotifySessionEnding() noexcept
 {
-    isShuttingDown_.store(true, std::memory_order_release);
+    EnterStoppingState();
 }
 
 void PhotinoApplication::Shutdown(int exitCode, bool force) noexcept
@@ -271,7 +333,7 @@ void PhotinoApplication::HandleShutdown(int exitCode, bool force) noexcept
         return;
 
     exitCode_.store(exitCode, std::memory_order_release);
-    isShuttingDown_.store(true, std::memory_order_release);
+    EnterStoppingState();
 
     windows_.CloseAll();
 
@@ -307,6 +369,27 @@ bool PhotinoApplication::Invoke(InvokeStateCallback callback, void* state)
     return pendingInvokes_.Invoke(callback, state);
 }
 
+bool PhotinoApplication::InvokePrepared(const std::uint64_t runGeneration, InvokeStateCallback callback, void* state)
+{
+    assert(callback);
+
+    if (!callback || runGeneration == 0)
+        return false;
+
+    if (CheckAccess())
+    {
+        // Dispatcher-thread inline path: validate the generation, then invoke without building
+        // a synchronous queue record.
+        if (!IsRunGenerationActive(runGeneration))
+            return false;
+
+        callback(state);
+        return true;
+    }
+
+    return pendingInvokes_.InvokePrepared(runGeneration, callback, state);
+}
+
 bool PhotinoApplication::BeginInvoke(InvokeStateCallback callback, ReleaseStateCallback release, void* state) noexcept
 {
     if (!pendingInvokes_.Push(callback, release, state))
@@ -318,6 +401,126 @@ bool PhotinoApplication::BeginInvoke(InvokeStateCallback callback, ReleaseStateC
     return true;
 }
 
+bool PhotinoApplication::BeginInvokePrepared(const std::uint64_t runGeneration,
+                                             const InvokeStateCallback callback,
+                                             const ReleaseStateCallback release,
+                                             void* state) noexcept
+{
+    if (runGeneration == 0)
+        return false;
+
+    bool accepted = false;
+
+    {
+        std::scoped_lock lock(lifecycleMutex_);
+
+        if (isCleaningUp_.load(std::memory_order_acquire) ||
+            isShuttingDown_.load(std::memory_order_acquire) ||
+            activeRunGeneration_.load(std::memory_order_acquire) != runGeneration)
+        {
+            return false;
+        }
+
+        if (!isPreparing_.load(std::memory_order_acquire) &&
+            !isRunning_.load(std::memory_order_acquire))
+        {
+            return false;
+        }
+
+        accepted = pendingInvokes_.PushPrepared(callback, release, state);
+    }
+
+    if (accepted && IsInMainLoop())
+        RequestPendingInvokesCore();
+
+    return accepted;
+}
+
+bool PhotinoApplication::IsRunGenerationActive(const std::uint64_t runGeneration) noexcept
+{
+    if (runGeneration == 0)
+        return false;
+
+    std::scoped_lock lock(lifecycleMutex_);
+
+    if (isCleaningUp_.load(std::memory_order_acquire) ||
+        isShuttingDown_.load(std::memory_order_acquire) ||
+        activeRunGeneration_.load(std::memory_order_acquire) != runGeneration)
+    {
+        return false;
+    }
+
+    return isPreparing_.load(std::memory_order_acquire) ||
+           isRunning_.load(std::memory_order_acquire);
+}
+
+bool PhotinoApplication::PrepareRun(std::uint64_t* runGeneration) noexcept
+{
+    if (!runGeneration)
+        return false;
+
+    *runGeneration = 0;
+
+    std::scoped_lock lock(lifecycleMutex_);
+
+    if (isCleaningUp_.load(std::memory_order_acquire) ||
+        isPreparing_.load(std::memory_order_acquire) ||
+        isRunning_.load(std::memory_order_acquire) ||
+        activeRunGeneration_.load(std::memory_order_acquire) != 0 ||
+        pendingInvokes_.HasPending())
+    {
+        return false;
+    }
+
+    std::uint64_t generation = nextRunGeneration_.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (generation == 0)
+        generation = nextRunGeneration_.fetch_add(1, std::memory_order_relaxed) + 1;
+
+    activeRunGeneration_.store(generation, std::memory_order_release);
+    isPreparing_.store(true, std::memory_order_release);
+    isShuttingDown_.store(false, std::memory_order_release);
+    isInMainLoop_.store(false, std::memory_order_release);
+    shutdownCompleted_.store(false, std::memory_order_release);
+
+    *runGeneration = generation;
+    return true;
+}
+
+bool PhotinoApplication::AbortPreparedRun(const std::uint64_t runGeneration) noexcept
+{
+    if (runGeneration == 0)
+        return false;
+
+    {
+        std::scoped_lock lock(lifecycleMutex_);
+
+        if (!isPreparing_.load(std::memory_order_acquire) ||
+            activeRunGeneration_.load(std::memory_order_acquire) != runGeneration)
+        {
+            return false;
+        }
+
+        isPreparing_.store(false, std::memory_order_release);
+        activeRunGeneration_.store(0, std::memory_order_release);
+        isCleaningUp_.store(true, std::memory_order_release);
+    }
+
+    try
+    {
+        ReleasePendingInvokes();
+    }
+    catch (...)
+    {
+    }
+
+    {
+        std::scoped_lock lock(lifecycleMutex_);
+        isCleaningUp_.store(false, std::memory_order_release);
+    }
+
+    return true;
+}
+
 void PhotinoApplication::ProcessPendingInvokes() noexcept
 {
     // Another pass only while the application still runs: after a shutdown starts, whatever is
@@ -325,6 +528,13 @@ void PhotinoApplication::ProcessPendingInvokes() noexcept
     if (pendingInvokes_.Process() && !IsShuttingDown())
         RequestPendingInvokes();
 }
+
+#ifndef NDEBUG
+std::size_t PhotinoApplication::PendingInvokeCount() const noexcept
+{
+    return pendingInvokes_.PendingCount();
+}
+#endif
 
 void PhotinoApplication::RequestPendingInvokes() noexcept
 {

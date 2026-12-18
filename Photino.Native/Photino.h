@@ -45,6 +45,13 @@ namespace PhotinoX::Native
     class Photino
     {
     private:
+#ifdef _WIN32
+        std::unique_ptr<WindowsState> platform_;
+#elif defined(__linux__)
+        std::unique_ptr<LinuxState> platform_;
+#elif defined(__APPLE__)
+        std::unique_ptr<MacState> platform_;
+#endif
         CreatedCallback createdCallback_ = nullptr;
         ClosingCallback closingCallback_ = nullptr;
         ClosedCallback closedCallback_ = nullptr;
@@ -76,13 +83,6 @@ namespace PhotinoX::Native
         bool suppressWindowStateCallbacks_ = false;
         bool suppressRestoredCallback_ = false;
 
-#ifdef _WIN32
-        std::unique_ptr<WindowsState> platform_;
-#elif defined(__linux__)
-        std::unique_ptr<LinuxState> platform_;
-#elif defined(__APPLE__)
-        std::unique_ptr<MacState> platform_;
-#endif
         mutable bool isClosing_ = false;
 
         void InitializeFromInitParams(const PhotinoInitParams* initParams);
