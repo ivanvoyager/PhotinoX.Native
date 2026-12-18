@@ -52,7 +52,7 @@ NSApplication* PhotinoX::Native::EnsureApplication()
 }
 
 PhotinoApplication::PhotinoApplication()
-    : windows_(*this), pendingInvokes_(*this), platform_(std::make_unique<MacApplicationState>())
+    : platform_(std::make_unique<MacApplicationState>()), windows_(*this), pendingInvokes_(*this)
 {
     // AppKit is initialized on the main thread by Photino::Register(), menu operations and
     // InitializeCore(). Instance() may be reached from a background thread through dispatcher
