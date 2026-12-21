@@ -185,6 +185,7 @@ namespace PhotinoX::Native
         bool HasPendingStateAfterFullScreenExit() const noexcept;
         bool IsFullScreenTransitioning() const noexcept;
         void SetFullScreenTransitioning(bool value) noexcept;
+        __attribute__((visibility("hidden"))) void ReapplyZoom();
 #endif
         Photino(PhotinoInitParams* initParams);
         ~Photino();
