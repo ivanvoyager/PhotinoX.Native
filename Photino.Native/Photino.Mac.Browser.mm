@@ -260,6 +260,21 @@ void Photino::SetZoom(int zoom)
     [platform_->webView setMagnification:newZoom];
 }
 
+void Photino::ReapplyZoom()
+{
+    if (!platform_->webView)
+        return;
+
+    // WKWebView resets magnification to 1.0 when a new document is committed, so the value
+    // stored in options_ has to be put back on every navigation. The commit hook runs before
+    // the first frame and the finish hook keeps GetZoom in sync if WebKit resets it later.
+    int currentZoom = 0;
+    GetZoom(&currentZoom);
+
+    if (currentZoom != options_.zoom)
+        SetZoom(options_.zoom);
+}
+
 bool Photino::CanReloadWebView() const
 {
     if (!platform_->webView) return false;
@@ -562,6 +577,11 @@ void Photino::AttachWebView()
     [platform_->webView setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
     [platform_->window.contentView addSubview: platform_->webView];
     [platform_->window.contentView setAutoresizesSubviews:true];
+
+    // Apply the startup zoom before the first navigation so the first rendered frame already
+    // uses the requested scale, matching the Windows and Linux backends.
+    if (options_.zoom != 100)
+        SetZoom(options_.zoom);
 
     SetTransparentEnabled(options_.transparentEnabled);
 
