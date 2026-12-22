@@ -75,6 +75,18 @@ Platform backends:
 - **macOS:** `UNUserNotificationCenter`. Native notifications require the process to run from an `.app` bundle and request user authorization during initialization. The notification delegate maps activation, text input, dismissal and show failure to callbacks, and the icon is attached as a file attachment; the presentation handler shows banner/list/sound while the app is active.
 - **Linux:** `libnotify`. Initialization uses `notify_init` with the application name, `NotificationRegistrationId` becomes the `desktop-entry` hint, and `IconPath` is passed as the `image-path` hint. The default action and close signal produce activated or dismissed callbacks; a synchronous show failure returns `-3` directly.
 
+## Browser navigation and history
+
+The window API exposes the engine's own back/forward list through `Photino_CanGoBack`, `Photino_CanGoForward`, `Photino_GoBack`, `Photino_GoForward` and `Photino_GetCurrentUrl`; PhotinoX.Native does not maintain a separate history.
+
+- `Photino_CanGoBack` and `Photino_CanGoForward` return `false` before the WebView is attached, when the engine has no entry in that direction, or on failure. `Photino_GoBack` and `Photino_GoForward` request the transition and do nothing when the corresponding query is `false`. They return `void`: the transition is asynchronous and wrappers observe completion through normal navigation/content callbacks.
+- `Photino_GetCurrentUrl` returns the URL reported by the engine as a native-owned UTF-8 string (copy it and release it with `Photino_FreeString`), or `nullptr` when the WebView is absent or reports no URL. The native `Photino::GetCurrentUrl()` returns `PlatformString`; an empty string means no URL. The value is returned as-is: `about:blank` is a valid URL and is not normalized to empty/`nullptr`.
+- Backend mapping: WebView2 `ICoreWebView2::get_CanGoBack`/`get_CanGoForward`/`GoBack`/`GoForward`/`get_Source`; WebKitGTK `webkit_web_view_can_go_back`/`can_go_forward`/`go_back`/`go_forward`/`get_uri`; WKWebView `canGoBack`/`canGoForward`/`goBack`/`goForward`/`URL`.
+- Threading: these calls have the same UI-thread affinity as other WebView operations. Wrappers marshal them through the application dispatcher; a direct WebView2 call from a non-UI thread fails with the WebView2 thread-affinity error (`0x802A000C`).
+- Lifecycle: before WebView attachment the getters return `false`/`nullptr` and the navigation calls are no-ops. After the window is closed the native window object is gone; wrappers own the closed-window contract (managed getters return `false`/`null` and methods throw `InvalidOperationException`; C++ getters return `false`/empty and methods throw `std::logic_error`).
+
+`CanReloadWebView()` and the navigation/content callbacks use different rules and are not changed by the history API: `CanReloadWebView()` treats missing URL and `about:blank` as non-reloadable because string content has no URL of its own and reloading it can replace the page with an empty document, while event callbacks may normalize a missing event URI to `about:blank` as a fallback. `GetCurrentUrl()` only reports what the engine reports.
+
 ## Contract checks and build modes
 
 The makefile keeps the native `assert` checks enabled by default, so a local build reports a broken native contract instead of silently ignoring it. The binaries that go into the NuGet package are built with `RELEASE=1`, which defines `NDEBUG`:

@@ -51,6 +51,51 @@ extern "C"
     }
 
 
+    PHOTINO_EXPORT bool Photino_CanGoBack(const Photino* instance)
+    {
+        assert(instance);
+        if (!instance) return false;
+
+        return instance->CanGoBack();
+    }
+
+    PHOTINO_EXPORT bool Photino_CanGoForward(const Photino* instance)
+    {
+        assert(instance);
+        if (!instance) return false;
+
+        return instance->CanGoForward();
+    }
+
+    PHOTINO_EXPORT void Photino_GoBack(const Photino* instance)
+    {
+        assert(instance);
+        if (!instance) return;
+
+        instance->GoBack();
+    }
+
+    PHOTINO_EXPORT void Photino_GoForward(const Photino* instance)
+    {
+        assert(instance);
+        if (!instance) return;
+
+        instance->GoForward();
+    }
+
+    PHOTINO_EXPORT char* Photino_GetCurrentUrl(const Photino* instance)
+    {
+        assert(instance);
+        if (!instance) return nullptr;
+
+        const PlatformString currentUrl = instance->GetCurrentUrl();
+        if (currentUrl.empty()) return nullptr;
+
+        std::string value = ToUtf8String(currentUrl);
+        return CopyUtf8String(value);
+    }
+
+
     PHOTINO_EXPORT void Photino_SendWebMessage(const Photino* instance, Utf8String message)
     {
         assert(instance);

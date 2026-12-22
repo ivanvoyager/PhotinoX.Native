@@ -230,8 +230,19 @@ namespace PhotinoX::Native
         // ReloadWebView fetches the document again. CanReloadWebView is false when there is nothing
         // to fetch: content loaded from a string has no URL, and a window whose WebView2 never
         // attached has no controller.
-        void ReloadWebView() const;
         bool CanReloadWebView() const;
+        void ReloadWebView() const;
+
+        // History navigation uses the engine's own back/forward list. CanGoBack/CanGoForward are
+        // false before the WebView is attached or when no transition is available; GoBack/GoForward
+        // do nothing in those states. GetCurrentUrl returns the actual top-level URL reported by
+        // the WebView, or an empty string when the WebView reports no URL. about:blank is returned
+        // as a regular URL when the engine reports it.
+        bool CanGoBack() const;
+        void GoBack() const;
+        bool CanGoForward() const;
+        void GoForward() const;
+        PlatformString GetCurrentUrl() const;
 
         // OpenDevTools opens the platform developer tools. WebView2 offers OpenDevToolsWindow() and
         // nothing else, so the role opens and never closes. CanOpenDevTools is false while dev tools

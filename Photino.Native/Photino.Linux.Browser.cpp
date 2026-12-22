@@ -383,6 +383,45 @@ void Photino::ReloadWebView() const
     webkit_web_view_reload(WEBKIT_WEB_VIEW(platform_->webview));
 }
 
+bool Photino::CanGoBack() const
+{
+    if (!platform_->webview) return false;
+
+    return webkit_web_view_can_go_back(WEBKIT_WEB_VIEW(platform_->webview));
+}
+
+void Photino::GoBack() const
+{
+    if (!CanGoBack()) return;
+
+    webkit_web_view_go_back(WEBKIT_WEB_VIEW(platform_->webview));
+}
+
+bool Photino::CanGoForward() const
+{
+    if (!platform_->webview) return false;
+
+    return webkit_web_view_can_go_forward(WEBKIT_WEB_VIEW(platform_->webview));
+}
+
+void Photino::GoForward() const
+{
+    if (!CanGoForward()) return;
+
+    webkit_web_view_go_forward(WEBKIT_WEB_VIEW(platform_->webview));
+}
+
+PlatformString Photino::GetCurrentUrl() const
+{
+    if (!platform_->webview) return {};
+
+    const gchar* uri = webkit_web_view_get_uri(WEBKIT_WEB_VIEW(platform_->webview));
+    if (!uri || !*uri)
+        return {};
+
+    return PlatformString(uri);
+}
+
 bool Photino::CanOpenDevTools() const
 {
     // Dev tools can be switched off at runtime and a window without a web view has no inspector;

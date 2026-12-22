@@ -294,6 +294,50 @@ void Photino::ReloadWebView() const
     [platform_->webView reload];
 }
 
+bool Photino::CanGoBack() const
+{
+    if (!platform_->webView) return false;
+
+    return [platform_->webView canGoBack];
+}
+
+void Photino::GoBack() const
+{
+    if (!CanGoBack()) return;
+
+    [platform_->webView goBack];
+}
+
+bool Photino::CanGoForward() const
+{
+    if (!platform_->webView) return false;
+
+    return [platform_->webView canGoForward];
+}
+
+void Photino::GoForward() const
+{
+    if (!CanGoForward()) return;
+
+    [platform_->webView goForward];
+}
+
+PlatformString Photino::GetCurrentUrl() const
+{
+    if (!platform_->webView) return {};
+
+    NSURL* const url = [platform_->webView URL];
+    if (!url) return {};
+
+    NSString* const absoluteString = [url absoluteString];
+    if (!absoluteString) return {};
+
+    const char* const utf8 = [absoluteString UTF8String];
+    if (!utf8 || !*utf8) return {};
+
+    return PlatformString(utf8);
+}
+
 bool Photino::CanOpenDevTools() const
 {
     // WKWebView has no public API to open the Web Inspector, so the menu backend creates the
