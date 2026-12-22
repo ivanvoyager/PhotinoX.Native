@@ -17,6 +17,39 @@
 using json = nlohmann::json;
 using namespace PhotinoX::Native;
 
+// WKWebView subclass for macOS mouse side buttons: button 3 is Back, button 4 is Forward.
+// Both events are forwarded to WKWebView first so the page keeps receiving its DOM
+// mousedown/mouseup/auxclick events with button=3/4. Navigation runs on release, after the
+// forwarded mouseup/auxclick, and only when the engine actually has a history entry.
+__attribute__((visibility("hidden")))
+@interface PhotinoWKWebView : WKWebView
+@end
+
+@implementation PhotinoWKWebView
+
+- (void)otherMouseDown:(NSEvent*)event
+{
+    [super otherMouseDown:event];
+}
+
+- (void)otherMouseUp:(NSEvent*)event
+{
+    [super otherMouseUp:event];
+
+    if (event.buttonNumber == 3)
+    {
+        if (self.canGoBack)
+            [self goBack];
+    }
+    else if (event.buttonNumber == 4)
+    {
+        if (self.canGoForward)
+            [self goForward];
+    }
+}
+
+@end
+
 namespace
 {
     bool SetPreference(WKWebViewConfiguration* configuration, NSString* key, NSNumber* value)
@@ -602,7 +635,7 @@ void Photino::AttachWebView()
     platform_->webViewConfiguration.userContentController = userContentController;
     [userContentController release];
 
-    platform_->webView = [[WKWebView alloc]
+    platform_->webView = [[PhotinoWKWebView alloc]
         initWithFrame: platform_->window.contentView.frame
         configuration: platform_->webViewConfiguration];
     if (!platform_->webView)
