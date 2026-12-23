@@ -18,7 +18,7 @@
 #ifndef INCLUDE_NLOHMANN_JSON_HPP_
 #define INCLUDE_NLOHMANN_JSON_HPP_
 
-#include <algorithm> // all_of, find, for_each, none_of
+#include <algorithm> // all_of, find, for_each, lower_bound, none_of, sort
 #include <array> // array
 #include <cmath> // isnan
 #include <cstddef> // nullptr_t, ptrdiff_t, size_t
@@ -3947,6 +3947,7 @@ NLOHMANN_JSON_NAMESPACE_END
 
 
 
+#include <functional> // hash
 #include <limits> // numeric_limits
 #include <map> // map, multimap
 #include <string> // char_traits
@@ -4414,6 +4415,21 @@ using actual_object_comparator_t = typename actual_object_comparator<BasicJsonTy
 
 template<typename T>
 using detect_key_comp = decltype(std::declval<const T&>().key_comp());
+
+// whether ObjectType appends a member with a KeyType key without checking
+// whether the key is new (e.g., ordered_map::emplace_new_key)
+template<typename ObjectType, typename KeyType>
+using detect_emplace_new_key = decltype(std::declval<ObjectType&>().emplace_new_key(
+        std::declval<const KeyType&>(), std::declval<typename ObjectType::mapped_type>()));
+
+// whether std::hash can hash a KeyType
+//
+// note VS 2015 static-asserts on std::hash of a type it cannot hash instead of
+// reporting a substitution failure, so only name this behind a check that keeps
+// other key types away from it on that compiler (see detect_indexable_keys and
+// detect_hashable_object_key)
+template<typename KeyType>
+using detect_std_hash = decltype(std::hash<KeyType>()(std::declval<const KeyType&>()));
 
 // whether ObjectType can be constructed from a pair of Iterator together with
 // a copy of its own comparator, the way std::map can: it needs a nested
@@ -5182,6 +5198,13 @@ struct has_capacity : std::integral_constant<bool, is_detected<detect_capacity, 
 // ordered_map inherits capacity() from std::vector)
 template <typename T>
 struct is_ordered_map : has_capacity<T> {};
+
+template<typename T>
+using detect_less = decltype(std::declval<const T&>() < std::declval<const T&>());
+
+// type trait to check if a type has operator<
+template<typename T>
+struct has_less : std::integral_constant<bool, is_detected<detect_less, T>::value> {};
 
 // whether T is a specialization of nlohmann::ordered_map, which only ever
 // appends members, so they can only move when its capacity changes
@@ -8083,28 +8106,17 @@ struct external_constructor<value_t::array>
 #endif
 };
 
-/// an object type that appends members without checking whether the key is
-/// new (e.g., ordered_map::emplace_new_key)
-template<typename ObjectType>
-using detect_emplace_new_key_t = decltype(std::declval<ObjectType&>().emplace_new_key(
-                                     std::declval<const typename ObjectType::key_type&>(),
-                                     std::declval<typename ObjectType::mapped_type>()));
-
-/// whether std::hash can hash a key
-template<typename Key>
-using detect_std_hash_t = decltype(std::hash<Key>()(std::declval<const Key&>()));
-
 // std::hash is only named once the object type appends by key: VS 2015
 // static-asserts on std::hash of a type without one instead of reporting a
 // substitution failure, so it cannot be named even in a detection idiom and
 // the primary template alone reports not hashable on that compiler
-template<typename ObjectType, bool = is_detected<detect_emplace_new_key_t, ObjectType>::value>
+template<typename ObjectType, bool = is_detected<detect_emplace_new_key, ObjectType, typename ObjectType::key_type>::value>
 struct detect_hashable_object_key : std::false_type {};
 
 #if !defined(_MSC_VER) || _MSC_VER != 1900
 template<typename ObjectType>
 struct detect_hashable_object_key<ObjectType, true>
-    : is_detected<detect_std_hash_t, typename ObjectType::key_type> {};
+    : is_detected<detect_std_hash, typename ObjectType::key_type> {};
 #endif
 
 /// how to build an object from an element range:
@@ -8117,7 +8129,7 @@ struct detect_hashable_object_key<ObjectType, true>
 /// 2: like 1, but the key type has no std::hash: emplace one by one, so that
 ///    the object type's own (linear) key check drops repeated keys
 template < typename ObjectType, typename Source,
-           bool = is_detected<detect_emplace_new_key_t, ObjectType>::value &&
+           bool = is_detected<detect_emplace_new_key, ObjectType, typename ObjectType::key_type>::value &&
            !is_detected<insert_result_second_t, Source>::value >
 struct object_range_kind : std::integral_constant < int, 0> {};
 template<typename ObjectType, typename Source>
@@ -17056,6 +17068,8 @@ NLOHMANN_JSON_NAMESPACE_END
 
 // #include <nlohmann/detail/meta/detected.hpp>
 
+// #include <nlohmann/detail/meta/type_traits.hpp>
+
 // #include <nlohmann/detail/string_concat.hpp>
 
 NLOHMANN_JSON_NAMESPACE_BEGIN
@@ -17651,17 +17665,14 @@ class object_key_index
 /// whether objects keep their elements in a vector and a key can be hashed,
 /// so that a big object can find the keys it has in a hash table instead of
 /// searching all of them
-template<typename ObjectType, typename StringType>
-using detect_emplace_new_key = decltype(std::declval<ObjectType&>().emplace_new_key(std::declval<const StringType&>(), std::declval<typename ObjectType::mapped_type>()));
-template<typename StringType>
-using detect_hash = decltype(std::hash<StringType>()(std::declval<const StringType&>()));
-// std::hash is only named once the object can hold the keys in a vector:
-// VS 2015 static-asserts on std::hash of a type without one instead of
-// reporting a substitution failure
+///
+/// std::hash is only named once the object can hold the keys in a vector:
+/// VS 2015 static-asserts on std::hash of a type without one instead of
+/// reporting a substitution failure (see detect_std_hash)
 template<typename ObjectType, typename StringType, bool = is_detected<detect_emplace_new_key, ObjectType, StringType>::value>
 struct detect_indexable_keys : std::false_type {};
 template<typename ObjectType, typename StringType>
-struct detect_indexable_keys<ObjectType, StringType, true> : is_detected<detect_hash, StringType> {};
+struct detect_indexable_keys<ObjectType, StringType, true> : is_detected<detect_std_hash, StringType> {};
 
 /// the number of keys from which an object looks them up in a hash table
 JSON_INLINE_VARIABLE constexpr std::size_t key_index_threshold = 64;
@@ -27858,11 +27869,16 @@ NLOHMANN_JSON_NAMESPACE_END
 #ifndef JSON_NO_IO
     #include <iosfwd> // ostream
 #endif  // JSON_NO_IO
-#include <iterator> // next
+#include <iterator> // bidirectional_iterator_tag, iterator_traits, next, prev
 #include <limits> // max
 #include <string> // string
+#include <type_traits> // is_base_of
 #include <utility> // move
 #include <vector> // vector
+
+#ifdef JSON_HAS_CPP_17
+    #include <string_view> // string_view
+#endif
 
 // #include <nlohmann/detail/exceptions.hpp>
 
@@ -28431,9 +28447,10 @@ class json_pointer
     /// @brief object member access with a key that is only copied if it is inserted
     ///
     /// Objects that can find the position of a key and insert there
-    /// (std::map) search once, others look the key up and add it if it is missing.
+    /// (std::map) search once; objects with emplace_new_key (ordered_map)
+    /// find once and append without rescanning; others fall back to operator[].
     template<typename BasicJsonType>
-    static auto object_member_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<1> /*unused*/)
+    static auto object_member_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<2> /*unused*/)
     -> decltype(object.m_data.m_value.object->emplace_hint(object.m_data.m_value.object->lower_bound(key), key, nullptr), std::declval<BasicJsonType&>())
     {
         auto& members = *object.m_data.m_value.object;
@@ -28446,6 +28463,22 @@ class json_pointer
         const auto old_capacity = object.container_capacity();
         it = members.emplace_hint(it, key, nullptr);
         return object.set_parent_after_insert(it->second, old_capacity);
+    }
+
+    template<typename BasicJsonType, detail::enable_if_t<
+                 std::is_base_of<std::bidirectional_iterator_tag,
+                                 typename std::iterator_traits<typename BasicJsonType::object_t::iterator>::iterator_category>::value, int> = 0>
+    static auto object_member_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<1> /*unused*/)
+    -> decltype(object.m_data.m_value.object->emplace_new_key(key, nullptr), std::declval<BasicJsonType&>())
+    {
+        auto& members = *object.m_data.m_value.object;
+        const auto it = members.find(key);
+        if (it != members.end())
+        {
+            return it->second;
+        }
+
+        return object_add(object, key);
     }
 
     template<typename BasicJsonType>
@@ -28463,7 +28496,7 @@ class json_pointer
     template<typename BasicJsonType>
     static BasicJsonType& object_member(BasicJsonType& object, const string_t& key)
     {
-        return object_member_impl(object, key, detail::priority_tag<1> {});
+        return object_member_impl(object, key, detail::priority_tag<2> {});
     }
 
     /// @brief append a null value to @a array, like operator[] with the size of @a array
@@ -28477,6 +28510,21 @@ class json_pointer
     }
 
     /// @brief add @a key, which is missing, to @a object
+    ///
+    /// Any object_t providing emplace_new_key() (e.g. ordered_map) is assumed
+    /// to append the new member at the end.
+    template<typename BasicJsonType, detail::enable_if_t<
+                 std::is_base_of<std::bidirectional_iterator_tag,
+                                 typename std::iterator_traits<typename BasicJsonType::object_t::iterator>::iterator_category>::value, int> = 0>
+    static auto object_add_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<2> /*unused*/)
+    -> decltype(object.m_data.m_value.object->emplace_new_key(key, nullptr), std::declval<BasicJsonType&>())
+    {
+        auto& members = *object.m_data.m_value.object;
+        const auto old_capacity = object.container_capacity();
+        members.emplace_new_key(key, nullptr);
+        return object.set_parent_after_insert(std::prev(members.end())->second, old_capacity);
+    }
+
     template<typename BasicJsonType>
     static auto object_add_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<1> /*unused*/)
     -> decltype(object.m_data.m_value.object->emplace(key, nullptr), std::declval<BasicJsonType&>())
@@ -28495,7 +28543,38 @@ class json_pointer
     template<typename BasicJsonType>
     static BasicJsonType& object_add(BasicJsonType& object, const string_t& key)
     {
-        return object_add_impl(object, key, detail::priority_tag<1> {});
+        return object_add_impl(object, key, detail::priority_tag<2> {});
+    }
+
+    /// @brief insert @a key at the start of get_unchecked_create(), after
+    ///        object_search() returned not-found, returning {iterator, inserted}
+    ///
+    /// Any object_t providing emplace_new_key() (e.g. ordered_map) is assumed
+    /// to append at the end and to agree between find() and emplace().
+    template<typename BasicJsonType, detail::enable_if_t<
+                 std::is_base_of<std::bidirectional_iterator_tag,
+                                 typename std::iterator_traits<typename BasicJsonType::object_t::iterator>::iterator_category>::value, int> = 0>
+    static auto object_emplace_new_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<1> /*unused*/)
+    -> decltype(object.m_data.m_value.object->emplace_new_key(key, nullptr),
+                std::pair<typename BasicJsonType::object_t::iterator, bool>(object.m_data.m_value.object->end(), true))
+    {
+        auto& members = *object.m_data.m_value.object;
+        members.emplace_new_key(key, nullptr);
+        return {std::prev(members.end()), true};
+    }
+
+    template<typename BasicJsonType>
+    static auto object_emplace_new_impl(BasicJsonType& object, const string_t& key, detail::priority_tag<0> /*unused*/)
+    -> decltype(object.m_data.m_value.object->emplace(key, nullptr))
+    {
+        return object.m_data.m_value.object->emplace(key, nullptr);
+    }
+
+    template<typename BasicJsonType>
+    static auto object_emplace_new(BasicJsonType& object, const string_t& key)
+    -> decltype(object_emplace_new_impl(object, key, detail::priority_tag<1> {}))
+    {
+        return object_emplace_new_impl(object, key, detail::priority_tag<1> {});
     }
 
     /// @brief search @a key in @a members: the result is where the key is or,
@@ -29146,6 +29225,13 @@ class json_pointer
     {
         const string_t* path = nullptr;
         std::vector<std::pair<std::size_t, BasicJsonType*>> steps{};
+        // Whether every object lookup should copy the reference token into the
+        // caller's buffer instead of comparing it as a std::string_view. Set by
+        // callers whose patch has several operations: the buffer is then reused
+        // and the copy is cheap, while comparing std::string with
+        // std::string_view measured slower than that copy on MSVC and libc++
+        // (see #6241). Not reset by reset(): it is a property of the whole call.
+        bool prefer_copy = false;
 
         void reset() noexcept
         {
@@ -29256,14 +29342,43 @@ class json_pointer
 
             if (ptr->is_object())
             {
-                token.clear();
-                token.append(begin, static_cast<std::size_t>(end - begin));
-                const auto it = ptr->m_data.m_value.object->find(token);
-                if (JSON_HEDLEY_UNLIKELY(it == ptr->m_data.m_value.object->end()))
+                const auto find_object_member = [&]() -> BasicJsonType *
+                {
+#ifdef JSON_HAS_CPP_17
+                    // A std::string_view lookup avoids the token copy when the copy would allocate
+                    // and the buffer is not reused across operations; see #6241. Types without
+                    // capacity() keep the copying path (#5994).
+                    if constexpr (detail::is_usable_as_key_type<typename BasicJsonType::object_comparator_t,
+                                  typename BasicJsonType::object_t::key_type,
+                                  std::string_view, true, false>::value
+                                  && detail::has_capacity<string_t>::value)
+                    {
+                        if (!cache.prefer_copy && static_cast<std::size_t>(end - begin) > token.capacity())
+                        {
+                            const auto it = ptr->m_data.m_value.object->find(std::string_view(begin, static_cast<std::size_t>(end - begin)));
+                            if (JSON_HEDLEY_UNLIKELY(it == ptr->m_data.m_value.object->end()))
+                            {
+                                return nullptr;
+                            }
+                            return &it->second;
+                        }
+                    }
+#endif
+                    token.clear();
+                    token.append(begin, static_cast<std::size_t>(end - begin));
+                    const auto it = ptr->m_data.m_value.object->find(token);
+                    if (JSON_HEDLEY_UNLIKELY(it == ptr->m_data.m_value.object->end()))
+                    {
+                        return nullptr;
+                    }
+                    return &it->second;
+                };
+                BasicJsonType* const found = find_object_member();
+                if (JSON_HEDLEY_UNLIKELY(found == nullptr))
                 {
                     return nullptr;
                 }
-                ptr = &it->second;
+                ptr = found;
             }
             else if (ptr->is_array())
             {
@@ -29420,10 +29535,10 @@ class json_pointer
     @ref get_unchecked_rollback); all later tokens only change values created
     here.
 
-    If the emplace() of the object type finds a member that the lookup in @ref
-    get_unchecked did not find (the two disagree, e.g. for fifo_map), nothing
-    is inserted, and the walk continues with that member as in @ref
-    get_unchecked, which is what basic_json::operator[] does.
+    For object types without emplace_new_key() (e.g. fifo_map), if
+    emplace() finds a member that the lookup in @ref get_unchecked did not find
+    (the two disagree), nothing is inserted, and the walk continues with that
+    member as in @ref get_unchecked, which is what basic_json::operator[] does.
 
     @param[in] ptr    the value the reference token @a first is applied to
     @param[in] first  the first reference token to resolve (an element of
@@ -29448,7 +29563,7 @@ class json_pointer
         while (ptr->is_object())
         {
             const auto old_capacity = ptr->container_capacity();
-            const auto inserted = ptr->m_data.m_value.object->emplace(*token, nullptr);
+            const auto inserted = object_emplace_new(*ptr, *token);
             if (JSON_HEDLEY_LIKELY(inserted.second))
             {
                 get_unchecked_rollback<BasicJsonType> rollback(ptr, inserted.first);
@@ -39263,10 +39378,42 @@ class serializer
     JSON_HEDLEY_NEVER_INLINE void dump_string_value(const string_t& s)
     {
 #if JSON_LITTLE_ENDIAN_TARGET
-        if (s.size() <= short_string_max && put_short_quoted(s, "\""))
+        if (s.size() <= short_string_max)
         {
+            if (put_short_quoted(s, "\""))
+            {
+                return;
+            }
+        }
+#if JSON_SCAN_VECTOR
+        else if (write_buffer_pos + s.size() + 2 <= write_buffer.size())
+        {
+            // a longer string is copied 16 bytes at a time while they need no
+            // escaping and no check, in one pass instead of a scan and a copy;
+            // the first block that does and everything after it go through
+            // dump_escaped()
+            const std::size_t n = s.size();
+            char* const d = write_buffer.data() + write_buffer_pos;
+            const char* const p = s.data();
+            d[0] = '"';
+            std::size_t k = 0;
+            while (k + 16 <= n && copy_plain_block(d + 1 + k, p + k))
+            {
+                k += 16;
+            }
+            // all blocks were plain: the last 16 bytes overlap the last block
+            if (k + 16 > n && copy_plain_block(d + 1 + n - 16, p + n - 16))
+            {
+                d[1 + n] = '"';
+                write_buffer_pos += n + 2;
+                return;
+            }
+            write_buffer_pos += 1 + k;
+            dump_escaped(s, k);
+            put_char('"');
             return;
         }
+#endif
 #endif
         put_char('"');
         dump_escaped(s);
@@ -39541,6 +39688,30 @@ class serializer
         return true;
     }
 
+    /// copy the 16 bytes at @a p to @a d; true if none of them is a quote, a
+    /// backslash, a control character, DEL or not ASCII (the bytes are stored
+    /// either way)
+    static bool copy_plain_block(char* d, const char* p) noexcept
+    {
+#if JSON_SCAN_NEON
+        const uint8x16_t a = vld1q_u8(reinterpret_cast<const std::uint8_t*>(p));
+        // (int8_t)(c ^ 2) < 33: the quote, the control characters and the
+        // non-ASCII bytes (see vector_plain_run())
+        const uint8x16_t special = vorrq_u8(vorrq_u8(vceqq_u8(a, vdupq_n_u8('\\')), vceqq_u8(a, vdupq_n_u8(0x7F))),
+                                            vcltq_s8(vreinterpretq_s8_u8(veorq_u8(a, vdupq_n_u8(2))), vdupq_n_s8(33)));
+        vst1q_u8(reinterpret_cast<std::uint8_t*>(d), a);
+        return vmaxvq_u8(special) == 0;
+#else
+        const __m128i a = _mm_loadu_si128(static_cast<const __m128i*>(static_cast<const void*>(p))); // NOLINT(bugprone-casting-through-void)
+        // (int8_t)(c ^ 2) < 33: the quote, the control characters and the
+        // non-ASCII bytes (see vector_plain_run())
+        const __m128i special = _mm_or_si128(_mm_or_si128(_mm_cmpeq_epi8(a, _mm_set1_epi8('\\')), _mm_cmpeq_epi8(a, _mm_set1_epi8(0x7F))),
+                                             _mm_cmplt_epi8(_mm_xor_si128(a, _mm_set1_epi8(2)), _mm_set1_epi8(33)));
+        _mm_storeu_si128(static_cast<__m128i*>(static_cast<void*>(d)), a); // NOLINT(bugprone-casting-through-void)
+        return _mm_movemask_epi8(special) == 0;
+#endif
+    }
+
     /// copy the 16 to 32 bytes [@a p, @a p + @a n) to @a d with two overlapping
     /// vectors, unless one of them is a quote, a backslash, a control
     /// character, DEL or not ASCII
@@ -39595,7 +39766,9 @@ class serializer
     characters by a sequence of "\u" followed by a four-digit hex
     representation. The escaped string is appended to @ref write_buffer.
 
-    @param[in] s  the string to escape
+    @param[in] s      the string to escape
+    @param[in] start  where to start in @a s: the bytes before it are plain
+                      ASCII and already written
 
     Complexity: Linear in the length of string @a s.
 
@@ -39603,7 +39776,7 @@ class serializer
           from here, compilers would otherwise inline it into @ref put_object_key
           and then no longer into the loops that call that
     */
-    JSON_HEDLEY_NEVER_INLINE void dump_escaped(const string_t& s)
+    JSON_HEDLEY_NEVER_INLINE void dump_escaped(const string_t& s, const std::size_t start = 0)
     {
         // Short strings of printable ASCII - most object keys and many values -
         // are checked byte by byte against a table and then copied in one go.
@@ -39615,7 +39788,7 @@ class serializer
         // the callers have tried it already, and repeating the attempt only
         // costs time for strings that need escaping or are not ASCII.
 #if !JSON_LITTLE_ENDIAN_TARGET || !JSON_SCAN_VECTOR
-        if (s.size() <= 32)
+        if (start == 0 && s.size() <= 32)
         {
             const auto& copyable = ascii_copyable();
             const auto* const data = reinterpret_cast<const unsigned char*>(s.data());
@@ -39643,11 +39816,11 @@ class serializer
         // two scanners be inlined into a loop of its own
         if (ensure_ascii)
         {
-            dump_escaped_impl<true>(s);
+            dump_escaped_impl<true>(s, start);
         }
         else
         {
-            dump_escaped_impl<false>(s);
+            dump_escaped_impl<false>(s, start);
         }
     }
 
@@ -39685,7 +39858,7 @@ class serializer
 #pragma warning(disable : 4127) // conditional expression is constant
 #endif
     template<bool EnsureAscii>
-    void dump_escaped_impl(const string_t& s)
+    void dump_escaped_impl(const string_t& s, const std::size_t start)
     {
         std::uint32_t codepoint{};
         std::uint8_t state = UTF8_ACCEPT;
@@ -39695,7 +39868,7 @@ class serializer
         std::size_t bytes_after_last_accept = 0;
         std::size_t undumped_chars = 0;
 
-        for (std::size_t i = 0; i < s.size(); ++i)
+        for (std::size_t i = start; i < s.size(); ++i)
         {
             // Fast path: at a character boundary (state == UTF8_ACCEPT),
             // bulk-copy the longest run of bytes that need no escaping using a
@@ -43408,6 +43581,126 @@ public:
         return compare_result::unordered;
     }
 
+    /// @brief placeholder for the sorted member index when object order is kept
+    struct empty_object_order_index {};
+    /// @brief tag for whether ignore-order lookup builds a sorted member index
+    /// @note only ordered_map objects whose key type has operator< use the sorted
+    ///       index; an ordered_map key type without operator<, or another
+    ///       vector-backed object type without capacity(), falls back to the
+    ///       linear find() below
+    using object_order_index_tag = std::integral_constant < bool,
+          detail::is_ordered_map<object_t>::value && detail::has_less<typename object_t::key_type>::value >;
+
+    /// @brief find the member @a key in @a rhs_object when object member order
+    ///        is ignored, using a sorted index when find() is a linear scan
+    /// @note object types outside @ref object_order_index_tag use the linear
+    ///       find() overload instead, so a reordered comparison with large
+    ///       objects of those types can be O(n^2)
+    template<bool UseSortedIndex>
+    static const basic_json* find_member_ignoring_order(const object_t& rhs_object,
+            const typename object_t::key_type& key,
+            std::vector<const typename object_t::value_type*>& sorted,
+            std::true_type /*sorted index*/)
+    {
+        if (sorted.empty())
+        {
+            sorted.reserve(rhs_object.size());
+            for (const auto& entry : rhs_object)
+            {
+                sorted.push_back(&entry);
+            }
+            std::sort(sorted.begin(), sorted.end(),
+                      [](const typename object_t::value_type * lhs_entry,
+                         const typename object_t::value_type * rhs_entry)
+            {
+                return lhs_entry->first < rhs_entry->first;
+            });
+        }
+        const auto first = std::lower_bound(sorted.begin(), sorted.end(), key,
+                                            [](const typename object_t::value_type * entry,
+                                               const typename object_t::key_type & wanted)
+        {
+            return entry->first < wanted;
+        });
+        // operator< may consider keys equivalent that are not equal, so check
+        // the whole equivalent range for an exact match
+        for (auto it = first; it != sorted.end() && !(key < (*it)->first); ++it)
+        {
+            if ((*it)->first == key)
+            {
+                return &(*it)->second;
+            }
+        }
+        return nullptr;
+    }
+
+    /// @brief find the member @a key in @a rhs_object when object member order
+    ///        is ignored and no sorted key index is used
+    template<bool UseSortedIndex>
+    static const basic_json* find_member_ignoring_order(const object_t& rhs_object,
+            const typename object_t::key_type& key,
+            std::vector<const typename object_t::value_type*>& /*sorted*/,
+            std::false_type /*non-linear find*/)
+    {
+        const auto found = rhs_object.find(key);
+        // the object's comparator may find an entry whose key is only
+        // equivalent, not equal, to this one
+        if (found == rhs_object.cend() || !(found->first == key))
+        {
+            return nullptr;
+        }
+        return &found->second;
+    }
+
+    /// @brief find the right-hand value for a differing key in
+    ///        compare_iteratively(), keeping member order
+    template<bool Ordered, typename Sorted>
+    static bool find_iterative_object_member(const typename object_t::key_type& key,
+            const object_t& rhs_object,
+            Sorted& /*sorted*/,
+            const basic_json*& value,
+            std::false_type /*keep member order*/)
+    {
+        // An object type without a fixed order of its entries -
+        // std::unordered_map, say - may enumerate two equal
+        // objects differently, and its operator== does not care.
+        // Equality then finds the entry by its key; an ordering,
+        // or an object type that compares its entries in
+        // sequence (ordered_map), is decided by the key itself.
+        // A ternary keeps this a compile-time constant without
+        // triggering MSVC C4127 as an if would.
+        const auto found = (!Ordered && !detail::is_ordered_map<object_t>::value)
+        ? rhs_object.find(key) : rhs_object.cend();
+        // the object's comparator may find an entry whose
+        // key is only equivalent, not equal, to this one
+        if (found != rhs_object.cend() && found->first == key)
+        {
+            value = &found->second;
+            return true;
+        }
+        return false;
+    }
+
+    /// @brief find the right-hand value for a differing key in
+    ///        compare_iteratively(), ignoring member order
+    template<bool Ordered>
+    static bool find_iterative_object_member(const typename object_t::key_type& key,
+            const object_t& rhs_object,
+            std::vector<const typename object_t::value_type*>& sorted,
+            const basic_json*& value,
+            std::true_type /*ignore member order*/)
+    {
+        static_assert(!Ordered, "ignoring object order is only defined for equality");
+        const auto* found = find_member_ignoring_order<object_order_index_tag::value>(rhs_object, key, sorted,
+                            object_order_index_tag {});
+        if (found == nullptr)
+        {
+            return false;
+        }
+        value = found;
+        return true;
+    }
+
     /*!
     @brief compare @a lhs and @a rhs without descending into them
 
@@ -43421,17 +43714,28 @@ public:
     entries in an unspecified order, such as std::unordered_map, compares them
     pairwise instead; the difference could only ever show below the bound.
 
-    Note that the stack this walks with is allocated, while the comparison
-    operators are noexcept and the container comparison this replaces allocated
-    nothing. Failing that allocation therefore ends the process rather than
+    With @a IgnoreObjectOrder (only valid for equality), object members are
+    compared regardless of their order: the two objects are walked in lockstep
+    while their keys match, and members whose keys differ are looked up by key.
+    Object types outside @ref object_order_index_tag look members up with a
+    linear find(), so a reordered comparison can be O(n^2) for those types.
+
+    Note that the stack this walks with is allocated, as is the sorted member
+    index when @a IgnoreObjectOrder builds one. The comparison operators are
+    noexcept and the container comparison this replaces allocated nothing, so
+    for those comparisons failing an allocation ends the process rather than
     throwing. It only arises for values nested past the bound, and only when
     memory has run out - where the same comparison used to exhaust the call
     stack instead - but it is a way to fail that the operators did not have.
+    With @a IgnoreObjectOrder, the caller is not noexcept and an allocation
+    failure propagates as std::bad_alloc.
     */
-    template<bool Ordered>
+    template<bool Ordered, bool IgnoreObjectOrder = false>
     static compare_result compare_iteratively(const_reference lhs, const_reference rhs,
-            const bool unordered_compares_equal) noexcept
+        const bool unordered_compares_equal) noexcept(!IgnoreObjectOrder)
     {
+        static_assert(!IgnoreObjectOrder || !Ordered, "ignoring object order is only defined for equality");
+
         /// a pair of containers being compared in lockstep
         struct frame
         {
@@ -43441,6 +43745,11 @@ public:
             typename array_t::const_iterator rhs_array_it{};
             typename object_t::const_iterator lhs_object_it{};
             typename object_t::const_iterator rhs_object_it{};
+            /// right-hand members sorted by key, built on the first key
+            /// mismatch when object order is ignored
+            typename std::conditional<IgnoreObjectOrder,
+                     std::vector<const typename object_t::value_type*>,
+                     empty_object_order_index>::type rhs_sorted{};
         };
 
         std::vector<frame> stack;
@@ -43529,25 +43838,15 @@ public:
                     left = &(current.lhs_object_it->second);
                     right = &(current.rhs_object_it->second);
 
-                    if (key_result != compare_result::equal)
+                    if (key_result != compare_result::equal &&
+                            !find_iterative_object_member<Ordered>(
+                                current.lhs_object_it->first,
+                                *current.rhs_value->m_data.m_value.object,
+                                current.rhs_sorted,
+                                right,
+                                std::integral_constant<bool, IgnoreObjectOrder> {}))
                     {
-                        // An object type without a fixed order of its entries -
-                        // std::unordered_map, say - may enumerate two equal
-                        // objects differently, and its operator== does not care.
-                        // Equality then finds the entry by its key; an ordering,
-                        // or an object type that compares its entries in
-                        // sequence (ordered_map), is decided by the key itself.
-                        const auto* rhs_object = current.rhs_value->m_data.m_value.object;
-                        const auto found = (!Ordered && !detail::is_ordered_map<object_t>::value)
-                                           ? rhs_object->find(current.lhs_object_it->first)
-                                           : rhs_object->cend();
-                        // the object's comparator may find an entry whose
-                        // key is only equivalent, not equal, to this one
-                        if (found == rhs_object->cend() || !(found->first == current.lhs_object_it->first))
-                        {
-                            return key_result;
-                        }
-                        right = &(found->second);
+                        return key_result;
                     }
 
                     ++current.lhs_object_it;
@@ -46906,15 +47205,16 @@ public:
 
     // out-of-line general comparisons; the operators below handle same-type
     // scalars inline and fall through to these
+    template<bool IgnoreObjectOrder = false>
     JSON_HEDLEY_NEVER_INLINE
-    static bool equal_general(const_reference lhs, const_reference rhs) noexcept
+    static bool equal_general(const_reference lhs, const_reference rhs) noexcept(!IgnoreObjectOrder)
     {
 #ifdef __GNUC__
         JSON_HEDLEY_DIAGNOSTIC_PUSH
         JSON_HEDLEY_PRAGMA(GCC diagnostic ignored "-Wfloat-equal")
 #endif
         JSON_IMPLEMENT_OPERATOR( ==, false, false,
-                                 compare_iteratively<false>(lhs, rhs, false) == compare_result::equal, true)
+                                 (compare_iteratively<false, IgnoreObjectOrder>(lhs, rhs, false) == compare_result::equal), true)
 #ifdef __GNUC__
         JSON_HEDLEY_DIAGNOSTIC_POP
 #endif
@@ -46991,24 +47291,26 @@ public:
 
     /// @brief compare for equality, walking objects and arrays here instead of
     ///        in their containers so that the depth is a parameter and needs no
-    ///        thread-local count; only used for the standard containers
-    static bool equal_bounded(const_reference lhs, const_reference rhs, std::size_t depth) noexcept
+    ///        thread-local count
+    template<bool IgnoreObjectOrder = false>
+    static bool equal_bounded(const_reference lhs, const_reference rhs, std::size_t depth) noexcept(!IgnoreObjectOrder)
     {
         const int leaf = equal_leaf(lhs, rhs);
-        return leaf < 0 ? equal_structured(lhs, rhs, depth) : leaf != 0;
+        return leaf < 0 ? equal_structured<IgnoreObjectOrder>(lhs, rhs, depth) : leaf != 0;
     }
 
-    static bool equal_structured(const_reference lhs, const_reference rhs, std::size_t depth) noexcept
+    template<bool IgnoreObjectOrder>
+    static bool equal_structured(const_reference lhs, const_reference rhs, std::size_t depth) noexcept(!IgnoreObjectOrder)
     {
         const auto type = lhs.m_data.m_type;
         if (type != rhs.m_data.m_type || (type != value_t::array && type != value_t::object))
         {
-            return equal_general(lhs, rhs);
+            return equal_general<IgnoreObjectOrder>(lhs, rhs);
         }
 
         if (JSON_HEDLEY_UNLIKELY(depth >= detail::recursion_depth_limit()))
         {
-            return compare_iteratively<false>(lhs, rhs, false) == compare_result::equal;
+            return compare_iteratively<false, IgnoreObjectOrder>(lhs, rhs, false) == compare_result::equal;
         }
 
         if (type == value_t::array)
@@ -47023,7 +47325,7 @@ public:
             for (auto it_a = a.cbegin(); it_a != a.cend(); ++it_a, ++it_b)
             {
                 const int leaf = equal_leaf(*it_a, *it_b);
-                if (leaf < 0 ? !equal_structured(*it_a, *it_b, depth + 1) : leaf == 0)
+                if (leaf < 0 ? !equal_structured<IgnoreObjectOrder>(*it_a, *it_b, depth + 1) : leaf == 0)
                 {
                     return false;
                 }
@@ -47031,6 +47333,22 @@ public:
             return true;
         }
 
+        return equal_object_members<IgnoreObjectOrder>(lhs, rhs, depth);
+    }
+
+    /// @brief compare the members of two objects for equality, optionally
+    ///        ignoring member order
+    template<bool IgnoreObjectOrder>
+    static bool equal_object_members(const_reference lhs, const_reference rhs, std::size_t depth) noexcept(!IgnoreObjectOrder)
+    {
+        return equal_object_members_impl<IgnoreObjectOrder>(lhs, rhs, depth,
+                std::integral_constant<bool, IgnoreObjectOrder> {});
+    }
+
+    template<bool IgnoreObjectOrder>
+    static bool equal_object_members_impl(const_reference lhs, const_reference rhs,
+                                          std::size_t depth, std::false_type /*keep member order*/) noexcept
+    {
         const auto& a = *lhs.m_data.m_value.object;
         const auto& b = *rhs.m_data.m_value.object;
         if (a.size() != b.size())
@@ -47045,7 +47363,7 @@ public:
                 return false;
             }
             const int leaf = equal_leaf(it_a->second, it_b->second);
-            if (leaf < 0 ? !equal_structured(it_a->second, it_b->second, depth + 1) : leaf == 0)
+            if (leaf < 0 ? !equal_structured<false>(it_a->second, it_b->second, depth + 1) : leaf == 0)
             {
                 return false;
             }
@@ -47053,14 +47371,76 @@ public:
         return true;
     }
 
-    static bool equal_dispatch(const_reference lhs, const_reference rhs, std::true_type /*standard containers*/) noexcept
+    template<bool IgnoreObjectOrder>
+    static bool equal_object_members_impl(const_reference lhs, const_reference rhs,
+                                          std::size_t depth, std::true_type /*ignore member order*/)
     {
-        return equal_bounded(lhs, rhs, 0);
+        const auto& a = *lhs.m_data.m_value.object;
+        const auto& b = *rhs.m_data.m_value.object;
+        if (a.size() != b.size())
+        {
+            return false;
+        }
+
+        // walk both objects in lockstep while their members are in the same
+        // order, which is linear for the common case
+        auto it_b = b.cbegin();
+        auto it_a = a.cbegin();
+        for (; it_a != a.cend() && it_a->first == it_b->first; ++it_a, ++it_b)
+        {
+            const int leaf = equal_leaf(it_a->second, it_b->second);
+            if (leaf < 0 ? !equal_structured<true>(it_a->second, it_b->second, depth + 1) : leaf == 0)
+            {
+                return false;
+            }
+        }
+        if (it_a == a.cend())
+        {
+            return true;
+        }
+
+        // member order differs from the first differing key on: look up the
+        // remaining members by key
+        std::vector<const typename object_t::value_type*> sorted;
+        for (; it_a != a.cend(); ++it_a)
+        {
+            const auto* found = find_member_ignoring_order<object_order_index_tag::value>(b, it_a->first, sorted,
+                                object_order_index_tag {});
+            if (found == nullptr)
+            {
+                return false;
+            }
+            const int leaf = equal_leaf(it_a->second, *found);
+            if (leaf < 0 ? !equal_structured<true>(it_a->second, *found, depth + 1) : leaf == 0)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
-    static bool equal_dispatch(const_reference lhs, const_reference rhs, std::false_type /*other containers*/) noexcept
+    template<bool IgnoreObjectOrder = false>
+    static bool equal_dispatch(const_reference lhs, const_reference rhs, std::true_type /*standard containers*/) noexcept(!IgnoreObjectOrder)
+    {
+        return equal_bounded<IgnoreObjectOrder>(lhs, rhs, 0);
+    }
+
+    template<bool IgnoreObjectOrder = false>
+    static bool equal_dispatch(const_reference lhs, const_reference rhs, std::false_type /*other containers*/) noexcept(!IgnoreObjectOrder)
+    {
+        return equal_dispatch_other<IgnoreObjectOrder>(lhs, rhs, std::integral_constant<bool, IgnoreObjectOrder> {});
+    }
+
+    template<bool IgnoreObjectOrder>
+    static bool equal_dispatch_other(const_reference lhs, const_reference rhs, std::false_type /*keep member order*/) noexcept
     {
         return equal_general(lhs, rhs);
+    }
+
+    template<bool IgnoreObjectOrder>
+    static bool equal_dispatch_other(const_reference lhs, const_reference rhs, std::true_type /*ignore member order*/)
+    {
+        return equal_bounded<true>(lhs, rhs, 0);
     }
 
   public:
@@ -48345,8 +48725,30 @@ public:
         return members;
     }
 
+    /// @brief compare two values for the JSON Patch "test" operation
+    /// @note object equality ignores member order (RFC 6902, Section 4.6)
+    static bool patch_test_equal(const_reference lhs, const_reference rhs)
+    {
+        return patch_test_equal_dispatch<equal_bounded_containers::value>(lhs, rhs, equal_bounded_containers {});
+    }
+
+    template<bool StandardContainers>
+    static bool patch_test_equal_dispatch(const_reference lhs, const_reference rhs, std::true_type /*standard containers*/)
+    {
+        // std::map orders its members by key, so operator== already ignores
+        // insertion order; it also bounds its own recursion depth
+        return lhs == rhs;
+    }
+
+    template<bool StandardContainers>
+    static bool patch_test_equal_dispatch(const_reference lhs, const_reference rhs, std::false_type /*other containers*/)
+    {
+        return equal_dispatch<true>(lhs, rhs, std::false_type {});
+    }
+
   public:
     /// @brief applies a JSON patch in-place without copying the object
+    /// @note the "test" operation compares objects regardless of member order
     /// @sa https://json.nlohmann.me/api/basic_json/patch/
     void patch_inplace(const basic_json& json_patch)
     {
@@ -48539,6 +48941,9 @@ public:
         // false, with nothing changed, for all others
         string_t token;
         typename json_pointer::template plain_steps<basic_json> steps;
+        // Batches reuse the token buffer; copying into it is cheaper than comparing
+        // std::string with std::string_view on MSVC and libc++; see #6241.
+        steps.prefer_copy = json_patch.size() > 1;
         const auto try_plain = [&result, &token, &steps](patch_operations operation, const string_t& path, const patch_members & members, const basic_json & val)
         {
             if (path.empty())
@@ -48571,7 +48976,7 @@ public:
                 {
                     const basic_json* const target = json_pointer::resolve_plain(&result, path, path.size(), token, steps);
                     // a failing test is reported below
-                    return target != nullptr && *target == value;
+                    return target != nullptr && patch_test_equal(*target, value);
                 }
 
                 case patch_operations::add:
@@ -48771,8 +49176,10 @@ public:
                     JSON_TRY
                     {
                         // check if "value" matches the one at "path"
-                        // the "path" location must exist - use at()
-                        success = (result.at(ptr) == get_value(members.value, "test", "value", false));
+                        // the "path" location must exist - use at(); it is read
+                        // before "value", so a missing location fails the test
+                        const basic_json& target = result.at(ptr);
+                        success = patch_test_equal(target, get_value(members.value, "test", "value", false));
                     }
                     JSON_INTERNAL_CATCH (out_of_range&)
                     {
@@ -48800,6 +49207,7 @@ public:
     }
 
     /// @brief applies a JSON patch to a copy of the current object
+    /// @note the "test" operation compares objects regardless of member order
     /// @sa https://json.nlohmann.me/api/basic_json/patch/
     basic_json patch(const basic_json& json_patch) const
     {
@@ -49844,13 +50252,20 @@ struct formatter<nlohmann::NLOHMANN_BASIC_JSON_TPL, char> // NOLINT(cert-dcl58-c
 
         // [width] - repurposed here to pick the indent size for pretty-printing,
         // e.g. "{:2}" or "{:#2}" pretty-print with an indent of 2; a width without
-        // '#' implies pretty-printing since an indent otherwise has no meaning
+        // '#' implies pretty-printing since an indent otherwise has no meaning;
+        // a width that does not fit in int is rejected like other invalid specs
         if (it != end && *it >= '1' && *it <= '9')
         {
             indent = 0;
             while (it != end && *it >= '0' && *it <= '9')
             {
-                indent = (indent * 10) + (*it - '0');
+                const int digit = *it - '0';
+                // check before multiplying, so the check itself cannot overflow
+                if (indent > ((std::numeric_limits<int>::max)() - digit) / 10)
+                {
+                    JSON_THROW(format_error("invalid format args for nlohmann::json"));
+                }
+                indent = (indent * 10) + digit;
                 ++it;
             }
         }

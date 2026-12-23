@@ -314,6 +314,49 @@ namespace
         webkit_permission_request_allow(request);
         return TRUE;
     }
+
+    // GDK delivers the extra mouse buttons as 8 (Back) and 9 (Forward) on X11 and Wayland. The
+    // web view has to consume both the press and the release: WebKitGTK maps them to no
+    // WebMouseEvent button, which otherwise reaches the page as button = 0 / buttons = 0.
+    // Other buttons are left to the web view and to the chromeless handlers in Photino.Linux.cpp.
+    constexpr guint GdkButtonBack = 8;
+    constexpr guint GdkButtonForward = 9;
+
+    gboolean on_webview_side_button_press(GtkWidget* widget, GdkEventButton* event, gpointer self)
+    {
+        auto instance = static_cast<Photino*>(self);
+        if (!instance || !widget || !event)
+            return FALSE;
+
+        guint button = 0;
+        if (!gdk_event_get_button(reinterpret_cast<GdkEvent*>(event), &button))
+            return FALSE;
+
+        if (button != GdkButtonBack && button != GdkButtonForward)
+            return FALSE;
+
+        if (event->type == GDK_BUTTON_PRESS)
+        {
+            if (button == GdkButtonBack)
+                instance->GoBack();
+            else
+                instance->GoForward();
+        }
+
+        return TRUE;
+    }
+
+    gboolean on_webview_side_button_release(GtkWidget* widget, GdkEventButton* event, gpointer self)
+    {
+        if (!widget || !event)
+            return FALSE;
+
+        guint button = 0;
+        if (!gdk_event_get_button(reinterpret_cast<GdkEvent*>(event), &button))
+            return FALSE;
+
+        return button == GdkButtonBack || button == GdkButtonForward;
+    }
 } // namespace
 
 void Photino::GetTransparentEnabled(bool* enabled) const
@@ -381,6 +424,45 @@ void Photino::ReloadWebView() const
     if (!CanReloadWebView()) return;
 
     webkit_web_view_reload(WEBKIT_WEB_VIEW(platform_->webview));
+}
+
+bool Photino::CanGoBack() const
+{
+    if (!platform_->webview) return false;
+
+    return webkit_web_view_can_go_back(WEBKIT_WEB_VIEW(platform_->webview));
+}
+
+void Photino::GoBack() const
+{
+    if (!CanGoBack()) return;
+
+    webkit_web_view_go_back(WEBKIT_WEB_VIEW(platform_->webview));
+}
+
+bool Photino::CanGoForward() const
+{
+    if (!platform_->webview) return false;
+
+    return webkit_web_view_can_go_forward(WEBKIT_WEB_VIEW(platform_->webview));
+}
+
+void Photino::GoForward() const
+{
+    if (!CanGoForward()) return;
+
+    webkit_web_view_go_forward(WEBKIT_WEB_VIEW(platform_->webview));
+}
+
+PlatformString Photino::GetCurrentUrl() const
+{
+    if (!platform_->webview) return {};
+
+    const gchar* uri = webkit_web_view_get_uri(WEBKIT_WEB_VIEW(platform_->webview));
+    if (!uri || !*uri)
+        return {};
+
+    return PlatformString(uri);
 }
 
 bool Photino::CanOpenDevTools() const
@@ -855,6 +937,19 @@ bool Photino::EnsureWebViewAttached()
 
     g_signal_connect(platform_->webview, "permission-request",
                      G_CALLBACK(on_permission_request),
+                     this);
+
+    // Connected before the chromeless button-press handler in the Photino constructor: this
+    // handler consumes only side buttons and returns FALSE for every other button, so the
+    // chromeless drag/resize logic still sees primary clicks in the same order as before. Like
+    // the other webview handlers, these are bound to the widget lifetime and GTK drops them when
+    // the webview is destroyed.
+    gtk_widget_add_events(platform_->webview, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK);
+    g_signal_connect(platform_->webview, "button-press-event",
+                     G_CALLBACK(on_webview_side_button_press),
+                     this);
+    g_signal_connect(platform_->webview, "button-release-event",
+                     G_CALLBACK(on_webview_side_button_release),
                      this);
 
     AddCustomSchemeHandlers();

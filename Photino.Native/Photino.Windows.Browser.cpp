@@ -1555,6 +1555,61 @@ void Photino::ReloadWebView() const
     assert(SUCCEEDED(hr));
 }
 
+bool Photino::CanGoBack() const
+{
+    if (!platform_->webViewWindow)
+        return false;
+
+    BOOL canGoBack = FALSE;
+    const HRESULT hr = platform_->webViewWindow->get_CanGoBack(&canGoBack);
+    assert(SUCCEEDED(hr));
+    return SUCCEEDED(hr) && canGoBack != FALSE;
+}
+
+void Photino::GoBack() const
+{
+    if (!CanGoBack())
+        return;
+
+    const HRESULT hr = platform_->webViewWindow->GoBack();
+    assert(SUCCEEDED(hr));
+}
+
+bool Photino::CanGoForward() const
+{
+    if (!platform_->webViewWindow)
+        return false;
+
+    BOOL canGoForward = FALSE;
+    const HRESULT hr = platform_->webViewWindow->get_CanGoForward(&canGoForward);
+    assert(SUCCEEDED(hr));
+    return SUCCEEDED(hr) && canGoForward != FALSE;
+}
+
+void Photino::GoForward() const
+{
+    if (!CanGoForward())
+        return;
+
+    const HRESULT hr = platform_->webViewWindow->GoForward();
+    assert(SUCCEEDED(hr));
+}
+
+PlatformString Photino::GetCurrentUrl() const
+{
+    if (!platform_->webViewWindow)
+        return {};
+
+    wil::unique_cotaskmem_string sourceUri;
+    const HRESULT hr = platform_->webViewWindow->get_Source(&sourceUri);
+    assert(SUCCEEDED(hr));
+
+    if (FAILED(hr) || !sourceUri || !sourceUri.get()[0])
+        return {};
+
+    return PlatformString(sourceUri.get());
+}
+
 bool Photino::CanOpenDevTools() const
 {
     // Dev tools can be switched off at runtime, and a window whose WebView2 never attached has no
