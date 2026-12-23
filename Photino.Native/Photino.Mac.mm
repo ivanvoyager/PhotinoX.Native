@@ -187,6 +187,9 @@ Photino::~Photino()
 {
     StopInteractiveWindowOperation();
 
+    // Stop KVO and pinch callbacks before any ObjC object can outlive this C++ instance.
+    DetachZoomObserver();
+
     if (platform_->webViewConfiguration)
     {
         WKUserContentController* userContentController = platform_->webViewConfiguration.userContentController;

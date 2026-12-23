@@ -142,3 +142,22 @@ void Photino::InvokeWebViewAttachFailed(const int errorCode) const noexcept
 
     webViewAttachFailedCallback_(errorCode, callbackState_);
 }
+
+void Photino::InvokeZoomChanged(const int zoom) const noexcept
+{
+    if (!zoomChangedCallback_)
+        return;
+
+    zoomChangedCallback_(zoom, callbackState_);
+}
+
+void Photino::NotifyZoomChanged(const int zoom)
+{
+    options_.zoom = zoom;
+
+    if (lastReportedZoom_ == zoom)
+        return;
+
+    lastReportedZoom_ = zoom;
+    InvokeZoomChanged(zoom);
+}

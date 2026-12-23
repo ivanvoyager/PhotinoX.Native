@@ -71,6 +71,7 @@ namespace PhotinoX::Native
         ContentLoadingCallback contentLoadingCallback_ = nullptr;
         ContentLoadedCallback contentLoadedCallback_ = nullptr;
         WebViewAttachFailedCallback webViewAttachFailedCallback_ = nullptr;
+        ZoomChangedCallback zoomChangedCallback_ = nullptr;
 
         void* callbackState_ = nullptr;
 
@@ -79,6 +80,10 @@ namespace PhotinoX::Native
         PhotinoOptions options_;
         Photino* parent_ = nullptr;
         PhotinoDialog* dialog_ = nullptr;
+
+        // Last zoom in percent passed to managed code through ZoomChanged. Engine events,
+        // SetZoom and navigation sync all share this value so a change is reported once.
+        int lastReportedZoom_ = 0;
 
         bool suppressWindowStateCallbacks_ = false;
         bool suppressRestoredCallback_ = false;
@@ -99,6 +104,9 @@ namespace PhotinoX::Native
         PhotinoWindowState GetPlatformWindowState() const noexcept;
         bool ChangeWindowState(PhotinoWindowState state) noexcept;
 
+        // Updates options_.zoom and raises ZoomChanged when the value actually changed.
+        void NotifyZoomChanged(int zoom);
+
 #ifdef _WIN32
         PlatformString BuildStartupString() const;
         HRESULT CompleteWebViewInitialization();
@@ -112,6 +120,7 @@ namespace PhotinoX::Native
         HRESULT HandlePermissionRequested(ICoreWebView2* webview, ICoreWebView2PermissionRequestedEventArgs* args);
         HRESULT HandleAcceleratorKeyPressed(ICoreWebView2Controller* sender,
                                             ICoreWebView2AcceleratorKeyPressedEventArgs* args);
+        HRESULT HandleZoomFactorChanged(ICoreWebView2Controller* sender, IUnknown* args);
         HRESULT HandleWebViewControllerCreated(HRESULT result, ICoreWebView2Controller* controller);
         HRESULT HandleWebViewEnvironmentCreated(HRESULT result, ICoreWebView2Environment* environment);
         HRESULT ConfigureCustomSchemeRegistrations(ICoreWebView2EnvironmentOptions* options) const;
@@ -171,6 +180,7 @@ namespace PhotinoX::Native
 #elif defined(__linux__)
         void HandleConfigureEvent(int x, int y, int width, int height);
         void HandleWindowStateEvent();
+        void HandleWebViewZoomChanged();
 
         void CompleteScheduledRestoreNormalGeometry();
 
@@ -185,7 +195,9 @@ namespace PhotinoX::Native
         bool HasPendingStateAfterFullScreenExit() const noexcept;
         bool IsFullScreenTransitioning() const noexcept;
         void SetFullScreenTransitioning(bool value) noexcept;
-        __attribute__((visibility("hidden"))) void ReapplyZoom();
+        __attribute__((visibility("hidden"))) void HandleWebViewZoomChanged();
+        __attribute__((visibility("hidden"))) void ApplyZoomFactor(double factor);
+        __attribute__((visibility("hidden"))) void DetachZoomObserver();
 #endif
         Photino(PhotinoInitParams* initParams);
         ~Photino();
@@ -387,6 +399,7 @@ namespace PhotinoX::Native
         void InvokeContentLoading(const PlatformString& uri) const noexcept;
         void InvokeContentLoaded(const PlatformString& uri) const noexcept;
         void InvokeWebViewAttachFailed(int errorCode) const noexcept;
+        void InvokeZoomChanged(int zoom) const noexcept;
     };
 
 } // namespace PhotinoX::Native

@@ -284,6 +284,18 @@ namespace
         }
     }
 
+    void on_webview_zoom_level_changed(GObject* object, GParamSpec* pspec, gpointer self)
+    {
+        (void)object;
+        (void)pspec;
+
+        auto instance = static_cast<Photino*>(self);
+        if (!instance)
+            return;
+
+        instance->HandleWebViewZoomChanged();
+    }
+
     gboolean on_webview_context_menu(WebKitWebView* web_view, GtkWidget* default_menu, WebKitHitTestResult* hit_test_result,
                                      gboolean triggered_with_keyboard, gpointer self)
     {
@@ -575,6 +587,22 @@ void Photino::SetZoom(int zoom)
 
     double newZoom = static_cast<double>(zoom) / 100.0;
     webkit_web_view_set_zoom_level(WEBKIT_WEB_VIEW(platform_->webview), newZoom);
+
+    // notify::zoom-level reports the change as well; the shared dedup makes the direct call and
+    // the signal produce one event even when their order differs.
+    int appliedZoom = zoom;
+    GetZoom(&appliedZoom);
+    NotifyZoomChanged(appliedZoom);
+}
+
+void Photino::HandleWebViewZoomChanged()
+{
+    if (!platform_->webview)
+        return;
+
+    int zoom = 0;
+    GetZoom(&zoom);
+    NotifyZoomChanged(zoom);
 }
 
 void Photino::GetDevToolsEnabled(bool* enabled) const
@@ -926,6 +954,10 @@ bool Photino::EnsureWebViewAttached()
 
     g_signal_connect(platform_->webview, "load-changed",
                      G_CALLBACK(on_webview_load_changed),
+                     this);
+
+    g_signal_connect(platform_->webview, "notify::zoom-level",
+                     G_CALLBACK(on_webview_zoom_level_changed),
                      this);
 
     if (!webkit_user_content_manager_register_script_message_handler(contentManager.get(), "Photinointerop"))

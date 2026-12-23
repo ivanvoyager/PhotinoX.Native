@@ -36,6 +36,9 @@ namespace PhotinoX::Native
     // never have content. error is the first HRESULT that went wrong (never E_ABORT: that one
     // means the window was closed on purpose). Only the Windows backend reports it.
     using WebViewAttachFailedCallback = void (*)(int errorCode, void* state);
+    // The page zoom factor changed: by user input, by the page itself, or through SetZoom.
+    // zoom is the engine's current zoom in percent (25..500, rounded like GetZoom).
+    using ZoomChangedCallback = void (*)(int zoom, void* state);
 
     using GetAllMonitorsCallback = bool (*)(const Monitor*, void* state);
 

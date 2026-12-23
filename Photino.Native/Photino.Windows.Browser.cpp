@@ -350,12 +350,17 @@ void Photino::GetZoomEnabled(bool* enabled) const
 
 void Photino::SetZoomEnabled(const bool enabled)
 {
+    const bool previousEnabled = options_.zoomEnabled;
     options_.zoomEnabled = enabled;
 
     if (!platform_->webViewWindow) return;
 
     wil::com_ptr<ICoreWebView2Settings> settings;
-    if (FAILED(platform_->webViewWindow->get_Settings(&settings)) || !settings) return;
+    if (FAILED(platform_->webViewWindow->get_Settings(&settings)) || !settings)
+    {
+        options_.zoomEnabled = previousEnabled;
+        return;
+    }
 
     const auto settings5 = settings.try_query<ICoreWebView2Settings5>();
 
@@ -371,10 +376,24 @@ void Photino::SetZoomEnabled(const bool enabled)
         return;
 
     const HRESULT hr = settings->put_IsZoomControlEnabled(enabled ? TRUE : FALSE);
-    if (FAILED(hr)) return;
+    if (FAILED(hr))
+    {
+        options_.zoomEnabled = previousEnabled;
+        return;
+    }
 
     if (settings5)
-        settings5->put_IsPinchZoomEnabled(enabled ? TRUE : FALSE);
+    {
+        const HRESULT pinchHr = settings5->put_IsPinchZoomEnabled(enabled ? TRUE : FALSE);
+        if (FAILED(pinchHr))
+        {
+            // Do not leave the two settings half applied: restore the previous value and skip
+            // the reload so the page keeps its current user zoom until the next call.
+            settings->put_IsZoomControlEnabled(hasZoomControl ? zoomControl : (previousEnabled ? TRUE : FALSE));
+            options_.zoomEnabled = previousEnabled;
+            return;
+        }
+    }
 
     ReloadWebView();
 }
@@ -410,6 +429,16 @@ void Photino::SetZoom(int zoom)
     double newZoom = static_cast<double>(zoom) / 100.0;
     const HRESULT hr = platform_->webViewController->put_ZoomFactor(newZoom);
     assert(SUCCEEDED(hr));
+
+    // put_ZoomFactor does not raise ZoomFactorChanged, so the programmatic change is reported
+    // here from the applied value (WebView2 may normalize an out-of-range factor).
+    if (SUCCEEDED(hr))
+    {
+        double appliedValue = newZoom;
+        if (FAILED(platform_->webViewController->get_ZoomFactor(&appliedValue)))
+            appliedValue = newZoom;
+        NotifyZoomChanged(static_cast<int>((appliedValue * 100.0) + 0.5));
+    }
 }
 
 void Photino::GetDevToolsEnabled(bool* enabled) const
@@ -921,6 +950,15 @@ HRESULT Photino::HandleNavigationCompleted(ICoreWebView2* webview, ICoreWebView2
     if (!isSuccess)
         return S_OK;
 
+    // Zoom can change during a navigation (per-site zoom, or the reset that follows changing
+    // ZoomEnabled) without raising ZoomFactorChanged; report what the engine actually applied.
+    if (platform_->webViewController)
+    {
+        double rawValue = 0.0;
+        if (SUCCEEDED(platform_->webViewController->get_ZoomFactor(&rawValue)))
+            NotifyZoomChanged(static_cast<int>((rawValue * 100.0) + 0.5));
+    }
+
     wil::unique_cotaskmem_string sourceUri;
     hr = webview->get_Source(&sourceUri);
     if (FAILED(hr))
@@ -1074,6 +1112,23 @@ HRESULT Photino::HandleAcceleratorKeyPressed(ICoreWebView2Controller* sender,
     return args->put_Handled(TRUE);
 }
 
+HRESULT Photino::HandleZoomFactorChanged(ICoreWebView2Controller* sender, IUnknown* args)
+{
+    (void)args;
+
+    ICoreWebView2Controller* controller = sender ? sender : platform_->webViewController.get();
+    if (!controller)
+        return S_OK;
+
+    double rawValue = 100.0;
+    if (FAILED(controller->get_ZoomFactor(&rawValue)))
+        return S_OK;
+
+    NotifyZoomChanged(static_cast<int>((rawValue * 100.0) + 0.5));
+
+    return S_OK;
+}
+
 HRESULT Photino::HandleWebViewControllerCreated(HRESULT result, ICoreWebView2Controller* controller)
 {
     // The failure is only reported to the caller and to the attach state: this runs inside a
@@ -1096,6 +1151,10 @@ HRESULT Photino::HandleWebViewControllerCreated(HRESULT result, ICoreWebView2Con
     hr = platform_->webViewController->get_CoreWebView2(&platform_->webViewWindow);
     if (FAILED(hr)) return hr;
     if (!platform_->webViewWindow) return E_POINTER;
+
+    // The startup zoom is applied below as part of initialization and is not a change to
+    // report; starting from it keeps the first ZoomChanged tied to a real change.
+    lastReportedZoom_ = options_.zoom;
 
     hr = ApplyWebView2Settings();
     if (FAILED(hr))
@@ -1182,6 +1241,16 @@ HRESULT Photino::HandleWebViewControllerCreated(HRESULT result, ICoreWebView2Con
             platform_->webView2AttachToken, this, &Photino::HandleAcceleratorKeyPressed)
             .Get(),
         &acceleratorKeyPressedToken);
+    if (FAILED(hr)) return hr;
+
+    // Zoom changes from user input and from SetZoom all arrive here, so managed code sees the
+    // same value that GetZoom reports.
+    EventRegistrationToken zoomFactorChangedToken;
+    hr = platform_->webViewController->add_ZoomFactorChanged(
+        MakeWebView2EventHandler<ICoreWebView2ZoomFactorChangedEventHandler>(
+            platform_->webView2AttachToken, this, &Photino::HandleZoomFactorChanged)
+            .Get(),
+        &zoomFactorChangedToken);
     if (FAILED(hr)) return hr;
 
     hr = platform_->webViewWindow->AddScriptToExecuteOnDocumentCreated(

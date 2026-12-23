@@ -495,6 +495,10 @@ Photino::Photino(PhotinoInitParams* initParams) : platform_(std::make_unique<Lin
 
     suppressWindowStateCallbacks_ = false;
 
+    // The startup zoom is applied below as part of initialization and is not a change to
+    // report; starting from it keeps the first ZoomChanged tied to a real change.
+    lastReportedZoom_ = options_.zoom;
+
     if (options_.zoom != 100.0)
         SetZoom(options_.zoom);
 

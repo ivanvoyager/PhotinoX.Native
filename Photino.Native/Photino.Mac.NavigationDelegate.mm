@@ -64,8 +64,6 @@ using namespace PhotinoX::Native;
 {
     if (!photino) return;
 
-    photino->ReapplyZoom();
-
     NSURL* url = webView.URL;
     NSString* uri = url.absoluteString;
     const char* uriUtf8 = uri ? [uri UTF8String] : nullptr;
@@ -77,8 +75,6 @@ using namespace PhotinoX::Native;
     didFinishNavigation:(WKNavigation*)navigation
 {
     if (!photino) return;
-
-    photino->ReapplyZoom();
 
     NSURL* url = webView.URL;
     NSString* uri = url.absoluteString;

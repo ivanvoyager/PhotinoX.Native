@@ -10,6 +10,7 @@
 #include "Photino.Strings.h"
 #include "Photino.Mac.State.h"
 
+#include <algorithm>
 #include <cassert>
 
 #include "Dependencies/json.hpp"
@@ -17,15 +18,84 @@
 using json = nlohmann::json;
 using namespace PhotinoX::Native;
 
+// Unique KVO context so notifications from WebKit's own observations of the same key path are
+// passed to super instead of being consumed as ours.
+static void* kPhotinoZoomKVOContext = &kPhotinoZoomKVOContext;
+
 // WKWebView subclass for macOS mouse side buttons: button 3 is Back, button 4 is Forward.
 // Both events are forwarded to WKWebView first so the page keeps receiving its DOM
 // mousedown/mouseup/auxclick events with button=3/4. Navigation runs on release, after the
 // forwarded mouseup/auxclick, and only when the engine actually has a history entry.
+//
+// It also observes pageZoom (KVO) and turns trackpad pinch into page zoom, gated by ZoomEnabled.
+// Optical magnification is disabled (allowsMagnification = NO) because pageZoom must reflow the
+// page like WebView2 ZoomFactor and WebKitGTK zoom level do.
 __attribute__((visibility("hidden")))
 @interface PhotinoWKWebView : WKWebView
+{
+    @public
+        PhotinoX::Native::Photino* photino;
+        BOOL observingZoom;
+}
+
+- (void)configureZoomObserver:(PhotinoX::Native::Photino*)value;
+- (void)detachZoomObserver;
 @end
 
 @implementation PhotinoWKWebView
+
+- (void)configureZoomObserver:(PhotinoX::Native::Photino*)value
+{
+    photino = value;
+
+    if (!observingZoom)
+    {
+        [self addObserver:self
+               forKeyPath:@"pageZoom"
+                  options:NSKeyValueObservingOptionNew
+                  context:kPhotinoZoomKVOContext];
+        observingZoom = YES;
+    }
+}
+
+- (void)detachZoomObserver
+{
+    photino = nullptr;
+
+    if (observingZoom)
+    {
+        [self removeObserver:self forKeyPath:@"pageZoom" context:kPhotinoZoomKVOContext];
+        observingZoom = NO;
+    }
+}
+
+- (void)dealloc
+{
+    [self detachZoomObserver];
+    [super dealloc];
+}
+
+- (void)observeValueForKeyPath:(NSString*)keyPath ofObject:(id)object change:(NSDictionary*)change context:(void*)context
+{
+    if (context == kPhotinoZoomKVOContext)
+    {
+        if (photino)
+            photino->HandleWebViewZoomChanged();
+        return;
+    }
+
+    [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+}
+
+// allowsMagnification is kept NO, so the web view does not change magnification optically and the
+// pinch event reaches this responder. ZoomEnabled decides whether it changes pageZoom.
+- (void)magnifyWithEvent:(NSEvent*)event
+{
+    if (!photino || !event)
+        return;
+
+    photino->ApplyZoomFactor(1.0 + static_cast<double>([event magnification]));
+}
 
 - (void)otherMouseDown:(NSEvent*)event
 {
@@ -261,7 +331,8 @@ void Photino::SetZoomEnabled(bool enabled)
 {
     options_.zoomEnabled = enabled;
 
-    //! Not implemented (supported?) on macOS
+    // Trackpad pinch is handled by PhotinoWKWebView (magnifyWithEvent:) and gated by this flag;
+    // allowsMagnification stays NO so WKWebView does not apply optical magnification to pageZoom.
 }
 
 void Photino::GetZoom(int* zoom) const
@@ -273,7 +344,7 @@ void Photino::GetZoom(int* zoom) const
 
     if (!platform_->webView) return;
 
-    CGFloat rawValue = [platform_->webView magnification];
+    CGFloat rawValue = [platform_->webView pageZoom];
     rawValue = (rawValue * 100.0) + 0.5;
     *zoom = static_cast<int>(rawValue);
 }
@@ -289,24 +360,54 @@ void Photino::SetZoom(int zoom)
 
     if (!platform_->webView) return;
 
+    // pageZoom reflows the page like WebView2 ZoomFactor and WebKitGTK zoom level; magnification
+    // would only stretch the rendered page. macOS 11+ has pageZoom and our minimum is macOS 12.
     CGFloat newZoom = static_cast<CGFloat>(zoom) / 100.0;
-    [platform_->webView setMagnification:newZoom];
+    [platform_->webView setPageZoom:newZoom];
+
+    // KVO reports the change as well; the shared dedup makes the direct call and KVO produce
+    // one event even when their order differs.
+    int appliedZoom = zoom;
+    GetZoom(&appliedZoom);
+    NotifyZoomChanged(appliedZoom);
 }
 
-void Photino::ReapplyZoom()
+void Photino::HandleWebViewZoomChanged()
 {
     if (!platform_->webView)
         return;
 
-    // WKWebView resets magnification to 1.0 when a new document is committed, so the value
-    // stored in options_ has to be put back on every navigation. The commit hook runs before
-    // the first frame and the finish hook keeps GetZoom in sync if WebKit resets it later.
-    int currentZoom = 0;
-    GetZoom(&currentZoom);
-
-    if (currentZoom != options_.zoom)
-        SetZoom(options_.zoom);
+    int zoom = 0;
+    GetZoom(&zoom);
+    NotifyZoomChanged(zoom);
 }
+
+void Photino::ApplyZoomFactor(const double factor)
+{
+    if (!options_.zoomEnabled || !platform_->webView)
+        return;
+
+    if (!(factor > 0.0))
+        return;
+
+    // Scale the engine's fractional pageZoom directly: rounding every pinch step to whole
+    // percent would make slow gestures stall (100% * 1.003 stays 100% after rounding). The
+    // public value and ZoomChanged stay integer.
+    double newZoom = static_cast<double>([platform_->webView pageZoom]) * factor;
+    newZoom = std::clamp(newZoom, 0.25, 5.0);
+    [platform_->webView setPageZoom:static_cast<CGFloat>(newZoom)];
+
+    NotifyZoomChanged(static_cast<int>((newZoom * 100.0) + 0.5));
+}
+
+void Photino::DetachZoomObserver()
+{
+    if (!platform_->webView)
+        return;
+
+    [static_cast<PhotinoWKWebView*>(platform_->webView) detachZoomObserver];
+}
+
 
 bool Photino::CanReloadWebView() const
 {
@@ -654,6 +755,12 @@ void Photino::AttachWebView()
     [platform_->webView setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
     [platform_->window.contentView addSubview: platform_->webView];
     [platform_->window.contentView setAutoresizesSubviews:true];
+
+    // Configure zoom state before KVO is connected so the startup zoom is applied silently:
+    // lastReportedZoom_ already equals options_.zoom when SetZoom runs below.
+    [platform_->webView setAllowsMagnification:NO];
+    lastReportedZoom_ = options_.zoom;
+    [(PhotinoWKWebView*)platform_->webView configureZoomObserver:this];
 
     // Apply the startup zoom before the first navigation so the first rendered frame already
     // uses the requested scale, matching the Windows and Linux backends.
