@@ -333,7 +333,7 @@ void Photino::SetContextMenuEnabled(const bool enabled)
 
 void Photino::GetZoomEnabled(bool* enabled) const
 {
-    assert(enabled && platform_->webViewWindow);
+    assert(enabled);
     if (!enabled) return;
 
     *enabled = options_.zoomEnabled;
@@ -352,14 +352,29 @@ void Photino::SetZoomEnabled(const bool enabled)
 {
     options_.zoomEnabled = enabled;
 
-    assert(platform_->webViewWindow);
     if (!platform_->webViewWindow) return;
 
     wil::com_ptr<ICoreWebView2Settings> settings;
     if (FAILED(platform_->webViewWindow->get_Settings(&settings)) || !settings) return;
 
+    const auto settings5 = settings.try_query<ICoreWebView2Settings5>();
+
+    // Zoom settings only take effect from the next navigation, so the already loaded page
+    // keeps its current user zoom until it is reloaded; skip the reload when the settings
+    // already match the requested value.
+    BOOL zoomControl = FALSE;
+    const bool hasZoomControl = SUCCEEDED(settings->get_IsZoomControlEnabled(&zoomControl));
+    BOOL pinchZoom = FALSE;
+    const bool hasPinchZoom = settings5 && SUCCEEDED(settings5->get_IsPinchZoomEnabled(&pinchZoom));
+    if (hasZoomControl && (zoomControl == TRUE) == enabled &&
+        (!hasPinchZoom || (pinchZoom == TRUE) == enabled))
+        return;
+
     const HRESULT hr = settings->put_IsZoomControlEnabled(enabled ? TRUE : FALSE);
     if (FAILED(hr)) return;
+
+    if (settings5)
+        settings5->put_IsPinchZoomEnabled(enabled ? TRUE : FALSE);
 
     ReloadWebView();
 }
@@ -1330,6 +1345,9 @@ HRESULT Photino::ApplyWebView2Settings()
     hr = settings->put_IsZoomControlEnabled(options_.zoomEnabled ? TRUE : FALSE);
     if (FAILED(hr))
         return hr;
+
+    if (const auto settings5 = settings.try_query<ICoreWebView2Settings5>())
+        settings5->put_IsPinchZoomEnabled(options_.zoomEnabled ? TRUE : FALSE);
 
     //SetDevToolsEnabled
     hr = settings->put_AreDevToolsEnabled(options_.devToolsEnabled ? TRUE : FALSE);
