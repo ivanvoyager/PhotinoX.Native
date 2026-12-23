@@ -43,7 +43,7 @@ DEST_FILE=PhotinoX.Native
 
 # Version
 VER_MAJOR ?= 5
-VER_MINOR ?= 7
+VER_MINOR ?= 8
 VER_PATCH ?= 0
 VER_BUILD ?= $(shell date +%j | sed 's/^0*//')
 COPYRIGHT_YEAR ?= $(shell date +%Y)
