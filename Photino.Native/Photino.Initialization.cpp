@@ -46,7 +46,13 @@ void Photino::InitializeOptions(const PhotinoInitParams* initParams)
     options_.browserControlInitParameters = ToPlatformString(initParams->Browser.ControlInitParameters);
     options_.userDataFolder = ToPlatformString(initParams->Browser.UserDataFolder);
 
+    // Clamp here so backends compare the engine's startup zoom with the value it actually applied.
+    // Out-of-range startup zoom must not surface as a spurious ZoomChanged during initialization.
     options_.zoom = initParams->Browser.Zoom;
+    if (options_.zoom < 25)
+        options_.zoom = 25;
+    else if (options_.zoom > 500)
+        options_.zoom = 500;
     options_.zoomEnabled = initParams->Browser.ZoomEnabled;
     options_.contextMenuEnabled = initParams->Browser.ContextMenuEnabled;
     options_.statusBarEnabled = initParams->Browser.StatusBarEnabled;
