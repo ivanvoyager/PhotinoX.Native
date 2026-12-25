@@ -375,6 +375,39 @@ namespace
 
 namespace PhotinoX::Native
 {
+    void RefreshNavigationRoleStates(Photino& window)
+    {
+        WindowsState& platform = window.Platform();
+        if (!platform.hMenu)
+            return;
+
+        for (const auto& entry : platform.menuRoles)
+        {
+            const int32_t commandId = entry.first;
+            const PhotinoMenuItemRole role = entry.second;
+            if (!IsNavigationRole(role))
+                continue;
+
+            const auto location = platform.menuItemLocations.find(commandId);
+            if (location == platform.menuItemLocations.end())
+                continue;
+
+            const PhotinoMenuItemInitParams* item = FindMenuModelItem(platform.menuModel, commandId);
+            const bool baseEnabled = !item || item->Enabled;
+            const bool enabled = baseEnabled && IsRoleSupported(role) && IsNavigationRoleAvailable(window, role);
+            const UINT flags = MF_BYPOSITION | (enabled ? MF_ENABLED : MF_GRAYED);
+
+            EnableMenuItem(location->second.Parent, location->second.Position, flags);
+
+            if (location->second.TopLevelCommand)
+            {
+                const HMENU popup = GetSubMenu(location->second.Parent, static_cast<int>(location->second.Position));
+                if (popup)
+                    EnableMenuItem(popup, 0, flags);
+            }
+        }
+    }
+
     void UpdateLiveMenuItemEnabled(Photino& window, int32_t commandId, const PhotinoMenuItemInitParams& item)
     {
         WindowsState& platform = window.Platform();
@@ -544,6 +577,8 @@ namespace PhotinoX::Native
             DestroyAcceleratorTable(oldAccelerators);
         if (oldMenu)
             DestroyMenu(oldMenu);
+
+        RefreshNavigationRoleStates(*window);
 
         // SetMenu does not always recalculate the client area: force it, otherwise the WebView2
         // child keeps the old bounds and the menu bar covers the top of the page.

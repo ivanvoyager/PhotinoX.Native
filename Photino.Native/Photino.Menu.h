@@ -67,10 +67,10 @@ namespace PhotinoX::Native
     }
 
     // Roles the framework executes itself: neither AppKit nor Win32 has a command for them, so
-    // the backend calls back into Photino (reload, zoom, WebView2 dev tools, maximize). Maximize
-    // is a framework role on every platform because AppKit's zoom: toggles the window instead of
-    // only maximizing it. Platform roles (About, Quit, Cut and so on) are handled by the system
-    // and are not part of this set.
+    // the backend calls back into Photino (reload, history navigation, zoom, WebView2 dev tools,
+    // maximize). Maximize is a framework role on every platform because AppKit's zoom: toggles
+    // the window instead of only maximizing it. Platform roles (About, Quit, Cut and so on) are
+    // handled by the system and are not part of this set.
     constexpr bool IsFrameworkRole(PhotinoMenuItemRole role) noexcept
     {
         return role == PhotinoMenuItemRole::Reload
@@ -78,8 +78,21 @@ namespace PhotinoX::Native
             || role == PhotinoMenuItemRole::ZoomIn
             || role == PhotinoMenuItemRole::ZoomOut
             || role == PhotinoMenuItemRole::ResetZoom
-            || role == PhotinoMenuItemRole::MaximizeWindow;
+            || role == PhotinoMenuItemRole::MaximizeWindow
+            || role == PhotinoMenuItemRole::GoBack
+            || role == PhotinoMenuItemRole::GoForward;
     }
+
+    constexpr bool IsNavigationRole(PhotinoMenuItemRole role) noexcept
+    {
+        return role == PhotinoMenuItemRole::Reload
+            || role == PhotinoMenuItemRole::GoBack
+            || role == PhotinoMenuItemRole::GoForward;
+    }
+
+    // Availability of a navigation role for the current WebView state: CanReloadWebView for Reload,
+    // CanGoBack for GoBack and CanGoForward for GoForward. Other roles return true.
+    bool IsNavigationRoleAvailable(const Photino& window, PhotinoMenuItemRole role) noexcept;
 
     // Returns true when the current platform can execute the role's action. Container roles are not
     // actions and return true; invalid role values return false.

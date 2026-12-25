@@ -266,12 +266,13 @@ namespace
     if (found == infos.end())
         return YES;
 
-    if (found->second.role == PhotinoMenuItemRole::Reload)
+    const PhotinoMenuItemRole role = found->second.role;
+    if (IsNavigationRole(role))
     {
-        // Content loaded from a string cannot be fetched again, so the item is greyed out
-        // instead of doing nothing when clicked.
+        // Only offer navigation actions that the active window can actually perform: content
+        // loaded from a string cannot be reloaded, and history may have no entry in that direction.
         Photino* window = KeyWindowPhotino();
-        if (!window || !window->CanReloadWebView())
+        if (!window || !IsNavigationRoleAvailable(*window, role))
             return NO;
     }
 
@@ -866,6 +867,14 @@ namespace
 
             case PhotinoMenuItemRole::Reload:
                 window.ReloadWebView();
+                break;
+
+            case PhotinoMenuItemRole::GoBack:
+                window.GoBack();
+                break;
+
+            case PhotinoMenuItemRole::GoForward:
+                window.GoForward();
                 break;
 
             case PhotinoMenuItemRole::ZoomIn:

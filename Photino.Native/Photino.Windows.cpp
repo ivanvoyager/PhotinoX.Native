@@ -398,9 +398,14 @@ LRESULT CALLBACK WindowProc(const HWND hwnd, const UINT uMsg, const WPARAM wPara
     }
 
     case WM_INITMENUPOPUP:
-        // Placeholder for stage 5: menu state is pushed by the framework, so there is nothing
-        // to compute while the popup opens.
+    {
+        // Navigation roles depend on the live WebView history/reload state: refresh them before
+        // the popup is shown so the menu reflects whether Back, Forward and Reload are available.
+        if (auto photino = GetPhotino(hwnd))
+            RefreshNavigationRoleStates(*photino);
+
         return 0;
+    }
 
     // Teardown order below: WM_CLOSE -> WM_DESTROY -> WM_NCDESTROY
     case WM_CLOSE:

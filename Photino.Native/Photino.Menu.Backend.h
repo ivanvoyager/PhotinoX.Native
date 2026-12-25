@@ -21,6 +21,11 @@ namespace PhotinoX::Native
     void UpdateLiveMenuItemChecked(Photino& window, int32_t commandId, const PhotinoMenuItemInitParams& item);
     void UpdateLiveMenuItemText(Photino& window, int32_t commandId, const PhotinoMenuItemInitParams& item);
 
+    // Recomputes the live enabled state of Reload, GoBack and GoForward from the current WebView
+    // state (CanReloadWebView, CanGoBack, CanGoForward) without changing the model's Enabled flag.
+    // Called when a menu popup opens and before a navigation role runs from an accelerator.
+    void RefreshNavigationRoleStates(Photino& window);
+
     // Dispatches a menu command: runs the role or raises the application callback. Returns true
     // when the commandId belongs to the menu of this window, in which case it is consumed.
     bool HandleMenuCommand(Photino* window, int32_t commandId);

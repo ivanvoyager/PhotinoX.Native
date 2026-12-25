@@ -125,6 +125,14 @@ namespace
                 window.ReloadWebView();
                 break;
 
+            case PhotinoMenuItemRole::GoBack:
+                window.GoBack();
+                break;
+
+            case PhotinoMenuItemRole::GoForward:
+                window.GoForward();
+                break;
+
             case PhotinoMenuItemRole::OpenDevTools:
                 window.OpenDevTools();
                 break;
@@ -167,6 +175,9 @@ bool PhotinoX::Native::HandleMenuCommand(Photino* window, int32_t commandId)
     const auto found = platform.menuRoles.find(commandId);
     if (found == platform.menuRoles.end())
         return false;
+
+    if (IsNavigationRole(found->second))
+        RefreshNavigationRoleStates(*window);
 
 #ifdef _WIN32
     // An accelerator reaches this path for a greyed or missing item, while a click never does: the

@@ -1,4 +1,5 @@
 #include "Photino.Menu.Model.h"
+#include "Photino.h"
 
 #include <cassert>
 #include <string>
@@ -90,6 +91,8 @@ namespace
             case PhotinoMenuItemRole::ZoomOut:
             case PhotinoMenuItemRole::ResetZoom:
             case PhotinoMenuItemRole::MaximizeWindow:
+            case PhotinoMenuItemRole::GoBack:
+            case PhotinoMenuItemRole::GoForward:
             // Special
             case PhotinoMenuItemRole::AppMenu:
             case PhotinoMenuItemRole::WindowMenu:
@@ -390,4 +393,19 @@ PhotinoX::Native::PhotinoMenuRoleShortcut PhotinoX::Native::EffectiveShortcut(co
         return {item.ShortcutKey, item.ShortcutModifiers};
 
     return DefaultRoleShortcut(item.Role);
+}
+
+bool PhotinoX::Native::IsNavigationRoleAvailable(const Photino& window, PhotinoMenuItemRole role) noexcept
+{
+    switch (role)
+    {
+        case PhotinoMenuItemRole::Reload:
+            return window.CanReloadWebView();
+        case PhotinoMenuItemRole::GoBack:
+            return window.CanGoBack();
+        case PhotinoMenuItemRole::GoForward:
+            return window.CanGoForward();
+        default:
+            return true;
+    }
 }

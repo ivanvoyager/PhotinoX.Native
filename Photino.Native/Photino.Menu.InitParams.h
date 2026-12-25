@@ -58,6 +58,8 @@ namespace PhotinoX::Native
         ZoomOut = 20,
         ResetZoom = 21,
         MaximizeWindow = 22,
+        GoBack = 23,
+        GoForward = 24,
 
         // Special
         AppMenu = 100,

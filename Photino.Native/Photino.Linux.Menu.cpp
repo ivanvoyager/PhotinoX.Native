@@ -259,6 +259,12 @@ namespace
                                    static_cast<GdkModifierType>(modifiers), GTK_ACCEL_VISIBLE);
     }
 
+    void OnMenuMap(GtkWidget*, gpointer self)
+    {
+        if (auto* window = static_cast<Photino*>(self))
+            RefreshNavigationRoleStates(*window);
+    }
+
     GtkWidget* BuildCommandItem(const PhotinoMenuItemInitParams& item, Photino* window,
                                 std::unordered_map<int32_t, PhotinoMenuItemRole>& roles,
                                 std::unordered_map<int32_t, GtkWidget*>& items,
@@ -308,6 +314,7 @@ namespace
                 {
                     GtkWidget* submenuItem = gtk_menu_item_new_with_label(ItemText(item));
                     GtkWidget* submenu = gtk_menu_new();
+                    g_signal_connect(submenu, "map", G_CALLBACK(OnMenuMap), window);
 
                     AppendChildren(submenu, model, index, window, roles, items, accelGroup, used);
 
@@ -496,6 +503,33 @@ namespace
 
 namespace PhotinoX::Native
 {
+    void RefreshNavigationRoleStates(Photino& window)
+    {
+        LinuxState& platform = window.Platform();
+        if (!platform.menuBar)
+            return;
+
+        for (const auto& entry : platform.menuRoles)
+        {
+            const PhotinoMenuItemRole role = entry.second;
+            if (!IsNavigationRole(role))
+                continue;
+
+            const auto widget = platform.menuItems.find(entry.first);
+            if (widget == platform.menuItems.end() || !widget->second || !GTK_IS_WIDGET(widget->second))
+                continue;
+
+            const PhotinoMenuItemInitParams* item = FindMenuModelItem(platform.menuModel, entry.first);
+            const bool baseEnabled = !item || (item->Enabled && IsRoleSupported(role));
+            const bool available = IsNavigationRoleAvailable(window, role);
+            const gboolean sensitive = baseEnabled && available ? TRUE : FALSE;
+            gtk_widget_set_sensitive(widget->second, sensitive);
+
+            if (GtkWidget* container = TopLevelCommandContainer(widget->second))
+                gtk_widget_set_sensitive(container, sensitive);
+        }
+    }
+
     void UpdateLiveMenuItemEnabled(Photino& window, int32_t commandId, const PhotinoMenuItemInitParams& item)
     {
         LinuxState& platform = window.Platform();
@@ -628,6 +662,7 @@ namespace PhotinoX::Native
         platform.menuBar = menuBar;
         platform.menuRoles = std::move(roles);
         platform.menuItems = std::move(items);
+        RefreshNavigationRoleStates(*window);
         return true;
     }
 }
