@@ -83,6 +83,22 @@ extern "C"
         instance->GoForward();
     }
 
+    PHOTINO_EXPORT bool Photino_CanReload(const Photino* instance)
+    {
+        assert(instance);
+        if (!instance) return false;
+
+        return instance->CanReloadWebView();
+    }
+
+    PHOTINO_EXPORT void Photino_Reload(const Photino* instance)
+    {
+        assert(instance);
+        if (!instance) return;
+
+        instance->ReloadWebView();
+    }
+
     PHOTINO_EXPORT char* Photino_GetCurrentUrl(const Photino* instance)
     {
         assert(instance);
