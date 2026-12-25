@@ -32,6 +32,11 @@ namespace PhotinoX::Native
     using NewWindowRequestedCallback = bool (*)(Utf8String uri, void* state); // returns true when handled
     using ContentLoadingCallback = void (*)(Utf8String uri, void* state);
     using ContentLoadedCallback = void (*)(Utf8String uri, void* state);
+    // A navigation failed to load (cancelled navigations are not reported). All strings are UTF-8
+    // and valid only during the callback; uri and errorMessage may be nullptr when the platform
+    // does not provide them. errorDomain is the platform error domain string and errorCode the
+    // platform error code (NSError.code is 64-bit on macOS). Added in ABI 12.
+    using ContentLoadFailedCallback = void (*)(Utf8String uri, Utf8String errorDomain, int64_t errorCode, Utf8String errorMessage, void* state);
     // The WebView2 attach sequence failed after the window already existed, so the window will
     // never have content. error is the first HRESULT that went wrong (never E_ABORT: that one
     // means the window was closed on purpose). Only the Windows backend reports it.

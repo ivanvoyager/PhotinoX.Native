@@ -33,13 +33,15 @@ namespace PhotinoX::Native
         WebViewAttachFailedCallback WebViewAttachFailedHandler; // #19
         // Added in ABI 11.
         ZoomChangedCallback ZoomChangedHandler;                 // #20
+        // Added in ABI 12.
+        ContentLoadFailedCallback ContentLoadFailedHandler;     // #21
 
         // Passed to every handler above as its last argument.
-        void* CallbackState;                                    // #21
+        void* CallbackState;                                    // #22
     };
     static_assert(std::is_standard_layout_v<PhotinoInitCallbacks>,
                   "PhotinoInitCallbacks must remain standard-layout for managed/native interop.");
-    static_assert(sizeof(PhotinoInitCallbacks) == 168,
+    static_assert(sizeof(PhotinoInitCallbacks) == 176,
                   "PhotinoInitCallbacks size changed. Update the managed ABI layout and size validation.");
 
     struct PhotinoInitWindowParams
@@ -141,7 +143,7 @@ namespace PhotinoX::Native
     // Other platforms have no such requirement.
     struct PhotinoInitParams
     {
-        static constexpr int NativeAbiVersion = 11;
+        static constexpr int NativeAbiVersion = 12;
 
         int Size;                                           // #1
         int AbiVersion;                                     // #2
@@ -158,11 +160,11 @@ namespace PhotinoX::Native
         "PhotinoInitParams must remain standard-layout for managed/native interop.");
 
     static_assert(offsetof(PhotinoInitParams, Callbacks) == 16, "PhotinoInitParams.Callbacks offset changed.");
-    static_assert(offsetof(PhotinoInitParams, Window) == 184, "PhotinoInitParams.Window offset changed.");
-    static_assert(offsetof(PhotinoInitParams, LinuxChromeless) == 208,"PhotinoInitParams.LinuxChromeless offset changed.");
-    static_assert(offsetof(PhotinoInitParams, Geometry) == 228, "PhotinoInitParams.Geometry offset changed.");
-    static_assert(offsetof(PhotinoInitParams, Browser) == 272, "PhotinoInitParams.Browser offset changed.");
+    static_assert(offsetof(PhotinoInitParams, Window) == 192, "PhotinoInitParams.Window offset changed.");
+    static_assert(offsetof(PhotinoInitParams, LinuxChromeless) == 216,"PhotinoInitParams.LinuxChromeless offset changed.");
+    static_assert(offsetof(PhotinoInitParams, Geometry) == 236, "PhotinoInitParams.Geometry offset changed.");
+    static_assert(offsetof(PhotinoInitParams, Browser) == 280, "PhotinoInitParams.Browser offset changed.");
 
-    static_assert(sizeof(PhotinoInitParams) == 464,
+    static_assert(sizeof(PhotinoInitParams) == 472,
         "PhotinoInitParams size changed. Update the managed ABI layout and size validation.");
 }

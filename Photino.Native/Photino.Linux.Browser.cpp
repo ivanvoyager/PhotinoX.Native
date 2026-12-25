@@ -164,13 +164,77 @@ namespace
         FreeString(const_cast<char*>(contentType));
     }
 
-    PlatformString GetCurrentWebViewUri(WebKitWebView* webView)
+    PlatformString GetRawWebViewUri(WebKitWebView* webView)
     {
         if (!webView)
-            return "about:blank";
+            return {};
 
         const gchar* uri = webkit_web_view_get_uri(webView);
-        return uri && *uri ? PlatformString(uri) : PlatformString("about:blank");
+        return uri && *uri ? PlatformString(uri) : PlatformString();
+    }
+
+    PlatformString GetCurrentWebViewUri(WebKitWebView* webView)
+    {
+        PlatformString uri = GetRawWebViewUri(webView);
+        return uri.empty() ? PlatformString("about:blank") : uri;
+    }
+
+    void ExecutePendingNavigation(Photino* instance)
+    {
+        if (!instance) return;
+
+        auto& state = instance->Platform();
+        auto& pending = state.pendingNavigation;
+        if (!pending.HasPending()) return;
+
+        if (!state.webview)
+        {
+            pending.Clear();
+            return;
+        }
+
+        const auto kind = pending.kind;
+        const PlatformString value = pending.value;
+        pending.Clear();
+
+        auto* webView = WEBKIT_WEB_VIEW(state.webview);
+        switch (kind)
+        {
+        case PendingNavigationState::Kind::Url:
+            if (!value.empty())
+                webkit_web_view_load_uri(webView, value.c_str());
+            break;
+        case PendingNavigationState::Kind::String:
+            webkit_web_view_load_html(webView, value.c_str(), nullptr);
+            break;
+        case PendingNavigationState::Kind::Reload:
+            if (instance->CanReloadWebView())
+                webkit_web_view_reload(webView);
+            break;
+        case PendingNavigationState::Kind::Back:
+            if (instance->CanGoBack())
+                webkit_web_view_go_back(webView);
+            break;
+        case PendingNavigationState::Kind::Forward:
+            if (instance->CanGoForward())
+                webkit_web_view_go_forward(webView);
+            break;
+        case PendingNavigationState::Kind::None:
+            break;
+        }
+    }
+
+    bool IsCancelledLoadError(const GError* error)
+    {
+        if (!error)
+            return false;
+
+        if (error->domain == WEBKIT_NETWORK_ERROR && error->code == WEBKIT_NETWORK_ERROR_CANCELLED)
+            return true; // stopLoading() or a superseded navigation
+        if (error->domain == WEBKIT_POLICY_ERROR && error->code == WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE)
+            return true; // frame load interrupted by policy change
+
+        return false;
     }
 
     void HandleWebMessage(WebKitUserContentManager* contentManager, WebKitJavascriptResult* jsResult, gpointer arg)
@@ -233,6 +297,13 @@ namespace
                 return TRUE;
             }
 
+            // The internal error page never goes through the policy decision, so an accepted
+            // navigation here is a real one: it ends the previous failure cycle. A decision that
+            // was cancelled above must leave the failure state intact, otherwise the error page
+            // would report ContentLoading/ContentLoaded. The deferred request is kept and
+            // replayed after this navigation finishes.
+            instance->Platform().contentLoadFailure.Clear();
+
             return FALSE;
         }
 
@@ -269,19 +340,92 @@ namespace
         if (!instance)
             return;
 
+        auto& state = instance->Platform();
+        auto& failure = state.contentLoadFailure;
+
         switch (loadEvent)
         {
+        case WEBKIT_LOAD_STARTED:
+            if (failure.errorPageSuppression)
+            {
+                // The internal error page starts with the same failing URI and without a policy
+                // decision; any other URI is a new navigation that bypassed the decision.
+                if (GetRawWebViewUri(webView) != failure.errorPageUri)
+                    state.contentLoadFailure.Clear();
+                else
+                    failure.startedSinceFailure = true;
+            }
+            break;
+
         case WEBKIT_LOAD_COMMITTED:
-            instance->InvokeContentLoading(GetCurrentWebViewUri(webView));
+            if (!failure.errorPageSuppression)
+                instance->InvokeContentLoading(GetCurrentWebViewUri(webView));
             break;
 
         case WEBKIT_LOAD_FINISHED:
-            instance->InvokeContentLoaded(GetCurrentWebViewUri(webView));
+            if (failure.errorPageSuppression)
+            {
+                // FINISHED arrives both for the failed navigation (before the error page starts)
+                // and for the error page itself; neither is a successful ContentLoaded.
+                if (failure.startedSinceFailure)
+                {
+                    failure.Clear();
+                    ExecutePendingNavigation(instance);
+                }
+                else
+                    failure.suppressFinish = false;
+            }
+            else if (failure.suppressFinish)
+            {
+                failure.Clear();
+                ExecutePendingNavigation(instance);
+            }
+            else
+            {
+                instance->InvokeContentLoaded(GetCurrentWebViewUri(webView));
+
+                // A deferred request kept across a real navigation replays when that navigation
+                // finishes; normally ExecutePendingNavigation runs from the suppression branches.
+                if (state.pendingNavigation.HasPending())
+                    ExecutePendingNavigation(instance);
+            }
             break;
 
         default:
             break;
         }
+    }
+
+    void on_webview_load_failed(WebKitWebView* webView, WebKitLoadEvent loadEvent, const gchar* failingUri, GError* error, gpointer self)
+    {
+        (void)webView;
+        (void)loadEvent;
+
+        auto instance = static_cast<Photino*>(self);
+        if (!instance)
+            return;
+
+        auto& failure = instance->Platform().contentLoadFailure;
+
+        if (IsCancelledLoadError(error))
+        {
+            // Cancelled loads (stop_loading, superseded navigation) are not failures, but they
+            // still end with WEBKIT_LOAD_FINISHED and must not raise ContentLoaded.
+            failure.BeginCancelled();
+            return;
+        }
+
+        PlatformString uri = (failingUri && *failingUri) ? PlatformString(failingUri) : PlatformString();
+        const PlatformString* uriPtr = uri.empty() ? nullptr : &uri;
+        const char* domain = error ? g_quark_to_string(error->domain) : nullptr;
+        const int64_t code = error ? static_cast<int64_t>(error->code) : 0;
+        const char* message = error ? error->message : nullptr;
+
+        // Set the state before the user callback: the callback may start a new navigation right
+        // away, and its reset must not be overwritten when the callback returns.
+        failure.BeginFailure(uri);
+
+        instance->InvokeContentLoadFailed(uriPtr, domain, code, message);
     }
 
     void on_webview_zoom_level_changed(GObject* object, GParamSpec* pspec, gpointer self)
@@ -408,6 +552,16 @@ void Photino::NavigateToString(const PlatformString& content) const
     assert(platform_->webview);
     if (!platform_->webview) return;
 
+    // A load started while a failure cycle is still open (for example from a ContentLoadFailed
+    // handler) is replayed once the failed navigation's FINISHED and the internal error page are
+    // over; otherwise WebKitGTK lets the error page replace it and the stale FINISHED leaks events.
+    if (platform_->contentLoadFailure.HasOpenCycle())
+    {
+        platform_->pendingNavigation.Defer(PendingNavigationState::Kind::String, content);
+        return;
+    }
+
+    platform_->ResetForNavigation();
     webkit_web_view_load_html(WEBKIT_WEB_VIEW(platform_->webview), content.c_str(), nullptr);
 }
 
@@ -416,6 +570,13 @@ void Photino::NavigateToUrl(const PlatformString& url) const
     assert(platform_->webview);
     if (!platform_->webview || url.empty()) return;
 
+    if (platform_->contentLoadFailure.HasOpenCycle())
+    {
+        platform_->pendingNavigation.Defer(PendingNavigationState::Kind::Url, url);
+        return;
+    }
+
+    platform_->ResetForNavigation();
     webkit_web_view_load_uri(WEBKIT_WEB_VIEW(platform_->webview), url.c_str());
 }
 
@@ -426,15 +587,24 @@ bool Photino::CanReloadWebView() const
     // Content loaded from a string has no URL of its own: WebKitGTK reports about:blank or no
     // URI at all, and reloading it would replace the page with an empty document. Same rule as
     // on macOS, whose CanReloadWebView also requires a document with a URL.
-    const gchar* uri = webkit_web_view_get_uri(WEBKIT_WEB_VIEW(platform_->webview));
+    const PlatformString uri = GetRawWebViewUri(WEBKIT_WEB_VIEW(platform_->webview));
 
-    return uri && *uri && g_strcmp0(uri, "about:blank") != 0;
+    return !uri.empty() && uri != "about:blank";
 }
 
 void Photino::ReloadWebView() const
 {
+    if (!platform_->webview) return;
+
+    if (platform_->contentLoadFailure.HasOpenCycle())
+    {
+        platform_->pendingNavigation.Defer(PendingNavigationState::Kind::Reload);
+        return;
+    }
+
     if (!CanReloadWebView()) return;
 
+    platform_->ResetForNavigation();
     webkit_web_view_reload(WEBKIT_WEB_VIEW(platform_->webview));
 }
 
@@ -447,8 +617,17 @@ bool Photino::CanGoBack() const
 
 void Photino::GoBack() const
 {
+    if (!platform_->webview) return;
+
+    if (platform_->contentLoadFailure.HasOpenCycle())
+    {
+        platform_->pendingNavigation.Defer(PendingNavigationState::Kind::Back);
+        return;
+    }
+
     if (!CanGoBack()) return;
 
+    platform_->ResetForNavigation();
     webkit_web_view_go_back(WEBKIT_WEB_VIEW(platform_->webview));
 }
 
@@ -461,8 +640,17 @@ bool Photino::CanGoForward() const
 
 void Photino::GoForward() const
 {
+    if (!platform_->webview) return;
+
+    if (platform_->contentLoadFailure.HasOpenCycle())
+    {
+        platform_->pendingNavigation.Defer(PendingNavigationState::Kind::Forward);
+        return;
+    }
+
     if (!CanGoForward()) return;
 
+    platform_->ResetForNavigation();
     webkit_web_view_go_forward(WEBKIT_WEB_VIEW(platform_->webview));
 }
 
@@ -470,11 +658,7 @@ PlatformString Photino::GetCurrentUrl() const
 {
     if (!platform_->webview) return {};
 
-    const gchar* uri = webkit_web_view_get_uri(WEBKIT_WEB_VIEW(platform_->webview));
-    if (!uri || !*uri)
-        return {};
-
-    return PlatformString(uri);
+    return GetRawWebViewUri(WEBKIT_WEB_VIEW(platform_->webview));
 }
 
 bool Photino::CanOpenDevTools() const
@@ -954,6 +1138,10 @@ bool Photino::EnsureWebViewAttached()
 
     g_signal_connect(platform_->webview, "load-changed",
                      G_CALLBACK(on_webview_load_changed),
+                     this);
+
+    g_signal_connect(platform_->webview, "load-failed",
+                     G_CALLBACK(on_webview_load_failed),
                      this);
 
     g_signal_connect(platform_->webview, "notify::zoom-level",

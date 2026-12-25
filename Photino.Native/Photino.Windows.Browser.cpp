@@ -928,6 +928,12 @@ HRESULT Photino::HandleContentLoading(ICoreWebView2* webview, ICoreWebView2Conte
 {
     if (!webview || !args) return E_POINTER;
 
+    // The internal error page is not content the application asked to load: it must not raise
+    // ContentLoading. The failure itself is reported through ContentLoadFailed.
+    BOOL isErrorPage = FALSE;
+    if (SUCCEEDED(args->get_IsErrorPage(&isErrorPage)) && isErrorPage)
+        return S_OK;
+
     wil::unique_cotaskmem_string sourceUri;
     HRESULT hr = webview->get_Source(&sourceUri);
     if (FAILED(hr))
@@ -948,7 +954,29 @@ HRESULT Photino::HandleNavigationCompleted(ICoreWebView2* webview, ICoreWebView2
         return hr;
 
     if (!isSuccess)
+    {
+        // Cancelled and superseded navigations report OPERATION_CANCELED / CONNECTION_ABORTED and
+        // are not load failures. Everything else is reported through ContentLoadFailed with the
+        // original WebErrorStatus (UNKNOWN is possible for real failures).
+        COREWEBVIEW2_WEB_ERROR_STATUS status = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
+        if (SUCCEEDED(args->get_WebErrorStatus(&status)) &&
+            status != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED &&
+            status != COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED)
+        {
+            wil::unique_cotaskmem_string sourceUri;
+            PlatformString uri;
+            const PlatformString* uriPtr = nullptr;
+            if (SUCCEEDED(webview->get_Source(&sourceUri)) && sourceUri && sourceUri.get()[0])
+            {
+                uri = PlatformString(sourceUri.get());
+                uriPtr = &uri;
+            }
+
+            InvokeContentLoadFailed(uriPtr, "CoreWebView2.WebErrorStatus", static_cast<int64_t>(status), nullptr);
+        }
+
         return S_OK;
+    }
 
     // Zoom can change during a navigation (per-site zoom, or the reset that follows changing
     // ZoomEnabled) without raising ZoomFactorChanged; report what the engine actually applied.

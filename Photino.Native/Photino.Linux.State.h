@@ -5,6 +5,7 @@
 #include "Photino.Geometry.h"
 #include "Photino.Enums.h"
 #include "Photino.Menu.Model.h"
+#include "Photino.Strings.h"
 
 #include <gtk/gtk.h>
 
@@ -23,6 +24,84 @@ namespace PhotinoX::Native
     {
         ChromelessRegions Regions;
         int ResizeBorderThickness = 8;
+    };
+
+    // ContentLoadFailed lifecycle: suppressFinish drops ContentLoaded for a cancelled or
+    // failed load; errorPageSuppression drops ContentLoading/ContentLoaded for the internal
+    // error page of a real failure.
+    struct ContentLoadFailureState
+    {
+        bool suppressFinish = false;
+        bool errorPageSuppression = false;
+        bool startedSinceFailure = false;
+        PlatformString errorPageUri;
+
+        void Clear() noexcept
+        {
+            suppressFinish = false;
+            errorPageSuppression = false;
+            startedSinceFailure = false;
+            errorPageUri.clear();
+        }
+
+        bool HasOpenCycle() const noexcept
+        {
+            return errorPageSuppression || suppressFinish;
+        }
+
+        void BeginCancelled() noexcept
+        {
+            suppressFinish = true;
+            errorPageSuppression = false;
+            startedSinceFailure = false;
+            errorPageUri.clear();
+        }
+
+        void BeginFailure(const PlatformString& uri)
+        {
+            suppressFinish = true;
+            errorPageSuppression = true;
+            startedSinceFailure = false;
+            errorPageUri = uri;
+        }
+    };
+
+    // Navigation requested through the public API while a failure cycle is still open
+    // (load-failed -> FINISHED -> internal error page). WebKitGTK lets the error page replace a
+    // load started inside the failure callback, and the failed navigation's FINISHED would
+    // otherwise leak ContentLoaded into the new navigation, so the request is replayed after
+    // the cycle completes.
+    struct PendingNavigationState
+    {
+        enum class Kind
+        {
+            None,
+            Url,
+            String,
+            Reload,
+            Back,
+            Forward
+        };
+
+        Kind kind = Kind::None;
+        PlatformString value;
+
+        void Clear() noexcept
+        {
+            kind = Kind::None;
+            value.clear();
+        }
+
+        bool HasPending() const noexcept
+        {
+            return kind != Kind::None;
+        }
+
+        void Defer(Kind newKind, const PlatformString& newValue = {})
+        {
+            kind = newKind;
+            value = newValue;
+        }
     };
 
     struct LinuxState
@@ -71,6 +150,17 @@ namespace PhotinoX::Native
         bool isExitingFullScreen = false;
         PhotinoWindowState pendingStateAfterFullScreenExit = PhotinoWindowState::Normal;
         bool logicalMinimized = false;
+
+        ContentLoadFailureState contentLoadFailure;
+        PendingNavigationState pendingNavigation;
+
+        // An explicit navigation requested through the public API: the newest request supersedes
+        // both an open failure cycle and a deferred request.
+        void ResetForNavigation() noexcept
+        {
+            contentLoadFailure.Clear();
+            pendingNavigation.Clear();
+        }
     };
 }
 

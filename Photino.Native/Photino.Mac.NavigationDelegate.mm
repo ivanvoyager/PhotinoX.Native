@@ -7,6 +7,37 @@
 
 using namespace PhotinoX::Native;
 
+static void ReportContentLoadFailure(Photino* photino, NSError* error)
+{
+    if (!photino || !error)
+        return;
+
+    // NSURLErrorCancelled is stopLoading() or a superseded navigation, not a load failure.
+    if ([error.domain isEqualToString:NSURLErrorDomain] && error.code == NSURLErrorCancelled)
+        return;
+
+    PlatformString uri;
+    const PlatformString* uriPtr = nullptr;
+    id failingUrl = error.userInfo[NSURLErrorFailingURLErrorKey];
+    if ([failingUrl isKindOfClass:[NSURL class]])
+    {
+        NSString* absolute = ((NSURL*)failingUrl).absoluteString;
+        const char* utf8 = absolute ? absolute.UTF8String : nullptr;
+        if (utf8 && *utf8)
+        {
+            uri = PlatformString(utf8);
+            uriPtr = &uri;
+        }
+    }
+
+    NSString* domain = error.domain;
+    NSString* message = error.localizedDescription;
+    const char* domainUtf8 = domain ? domain.UTF8String : nullptr;
+    const char* messageUtf8 = message ? message.UTF8String : nullptr;
+
+    photino->InvokeContentLoadFailed(uriPtr, domainUtf8, static_cast<int64_t>(error.code), messageUtf8);
+}
+
 @implementation NavigationDelegate : NSObject
 
 - (id)init
@@ -81,6 +112,26 @@ using namespace PhotinoX::Native;
     const char* uriUtf8 = uri ? [uri UTF8String] : nullptr;
 
     photino->InvokeContentLoaded(uriUtf8 && *uriUtf8 ? PlatformString(uriUtf8) : PlatformString("about:blank"));
+}
+
+- (void)webView:(WKWebView*)webView
+    didFailProvisionalNavigation:(WKNavigation*)navigation
+    withError:(NSError*)error
+{
+    (void)webView;
+    (void)navigation;
+
+    ReportContentLoadFailure(photino, error);
+}
+
+- (void)webView:(WKWebView*)webView
+    didFailNavigation:(WKNavigation*)navigation
+    withError:(NSError*)error
+{
+    (void)webView;
+    (void)navigation;
+
+    ReportContentLoadFailure(photino, error);
 }
 
 - (void)webView:(WKWebView*)webView

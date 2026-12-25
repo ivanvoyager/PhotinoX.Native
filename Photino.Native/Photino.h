@@ -70,6 +70,7 @@ namespace PhotinoX::Native
         NewWindowRequestedCallback newWindowRequestedCallback_ = nullptr;
         ContentLoadingCallback contentLoadingCallback_ = nullptr;
         ContentLoadedCallback contentLoadedCallback_ = nullptr;
+        ContentLoadFailedCallback contentLoadFailedCallback_ = nullptr;
         WebViewAttachFailedCallback webViewAttachFailedCallback_ = nullptr;
         ZoomChangedCallback zoomChangedCallback_ = nullptr;
 
@@ -398,6 +399,9 @@ namespace PhotinoX::Native
         bool InvokeNewWindowRequested(const PlatformString& uri) const noexcept;
         void InvokeContentLoading(const PlatformString& uri) const noexcept;
         void InvokeContentLoaded(const PlatformString& uri) const noexcept;
+        // uri may be nullptr when the platform has no reliable failing URL; errorDomain and
+        // errorMessage are UTF-8 or nullptr and are only valid during the callback.
+        void InvokeContentLoadFailed(const PlatformString* uri, Utf8String errorDomain, int64_t errorCode, Utf8String errorMessage) const noexcept;
         void InvokeWebViewAttachFailed(int errorCode) const noexcept;
         void InvokeZoomChanged(int zoom) const noexcept;
     };
