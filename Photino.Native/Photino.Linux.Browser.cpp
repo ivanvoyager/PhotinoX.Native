@@ -396,14 +396,14 @@ namespace
         }
     }
 
-    void on_webview_load_failed(WebKitWebView* webView, WebKitLoadEvent loadEvent, const gchar* failingUri, GError* error, gpointer self)
+    gboolean on_webview_load_failed(WebKitWebView* webView, WebKitLoadEvent loadEvent, const gchar* failingUri, GError* error, gpointer self)
     {
         (void)webView;
         (void)loadEvent;
 
         auto instance = static_cast<Photino*>(self);
         if (!instance)
-            return;
+            return FALSE;
 
         auto& failure = instance->Platform().contentLoadFailure;
 
@@ -412,7 +412,7 @@ namespace
             // Cancelled loads (stop_loading, superseded navigation) are not failures, but they
             // still end with WEBKIT_LOAD_FINISHED and must not raise ContentLoaded.
             failure.BeginCancelled();
-            return;
+            return FALSE;
         }
 
         PlatformString uri = (failingUri && *failingUri) ? PlatformString(failingUri) : PlatformString();
@@ -426,6 +426,11 @@ namespace
         failure.BeginFailure(uri);
 
         instance->InvokeContentLoadFailed(uriPtr, domain, code, message);
+
+        // Returning FALSE propagates the signal so WebKitGTK shows its stock error page. Returning
+        // TRUE marks the failure as handled and suppresses that page, leaving the previous document
+        // in place and the failure-cycle state waiting for a page that never starts.
+        return FALSE;
     }
 
     void on_webview_zoom_level_changed(GObject* object, GParamSpec* pspec, gpointer self)
