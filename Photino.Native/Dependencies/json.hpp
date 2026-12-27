@@ -3948,6 +3948,7 @@ NLOHMANN_JSON_NAMESPACE_END
 
 
 #include <functional> // hash
+#include <iterator> // random_access_iterator_tag
 #include <limits> // numeric_limits
 #include <map> // map, multimap
 #include <string> // char_traits
@@ -5194,10 +5195,39 @@ using detect_capacity = decltype(std::declval<const T&>().capacity());
 template<typename T>
 struct has_capacity : std::integral_constant<bool, is_detected<detect_capacity, T>::value> {};
 
-// a naive helper to check if a type is an ordered_map (exploits the fact that
-// ordered_map inherits capacity() from std::vector)
+template<typename T>
+using detect_at_key = decltype(std::declval<const T&>().at(std::declval<const typename T::key_type&>()));
+
+// whether the object type T enumerates its members sorted by key, so that the
+// order of two objects with the same keys follows from the keys alone. That
+// takes a comparator (key_comp(): std::map, boost::container::flat_map,
+// absl::btree_map) that is the same in every instance (an empty key_compare;
+// a stateful one may order two objects differently) and unique keys (at();
+// a std::multimap keeps equivalent keys in insertion order).
+// nlohmann::ordered_map has a key_compare, but no key_comp(). The traits only
+// look at declarations, as they are used while basic_json is incomplete.
+template<typename T>
+struct is_key_sorted_map
+    : conjunction<is_detected<detect_key_comp, T>,
+      std::is_empty<detected_t<detect_key_compare, T>>,
+      is_detected<detect_at_key, T>> {};
+
+template<typename T>
+using detect_object_iterator_category = typename iterator_traits<typename T::iterator>::iterator_category;
+
+// whether the object type T keeps its members in insertion order; a naive
+// helper that exploits the fact that ordered_map inherits capacity() and
+// random-access iterators from std::vector. A vector-backed map sorted by key
+// (boost::container::flat_map) has both as well, so the sorted ones are
+// excluded first. A hash map with capacity() (absl::flat_hash_map,
+// boost::unordered_flat_map) has no random-access iterators. An object type
+// that is neither enumerates its members in an unspecified order, and its
+// members are found by key with find(); that is also correct, only slower, for
+// an insertion-ordered type this helper misses.
 template <typename T>
-struct is_ordered_map : has_capacity<T> {};
+struct is_ordered_map
+    : conjunction<negation<is_key_sorted_map<T>>, has_capacity<T>,
+      std::is_base_of<std::random_access_iterator_tag, detected_t<detect_object_iterator_category, T>>> {};
 
 template<typename T>
 using detect_less = decltype(std::declval<const T&>() < std::declval<const T&>());
@@ -6889,7 +6919,7 @@ using tuple_type = std::tuple < decltype(from_json_tuple_get_impl(std::declval<B
 template<std::size_t PTagValue, typename... Args, typename BasicJsonType, std::size_t... Idx>
 tuple_type<PTagValue, const BasicJsonType&, Args...> from_json_tuple_impl_base(const BasicJsonType& j, index_sequence<Idx...> /*unused*/)
 {
-    return tuple_type<PTagValue, const BasicJsonType&, Args...>(from_json_tuple_get_impl(j.at(Idx), detail::identity_tag<Args> {}, detail::priority_tag<PTagValue> {})...);
+    return tuple_type<PTagValue, const BasicJsonType&, Args...> {from_json_tuple_get_impl(j.at(Idx), detail::identity_tag<Args> {}, detail::priority_tag<PTagValue> {})...};
 }
 
 template<std::size_t PTagValue, typename BasicJsonType>
@@ -23076,10 +23106,12 @@ class binary_reader
                               otherwise 0; used to emit the "_ArrayType_" annotation key
                               before "_ArraySize_" if a dimension vector turns out to
                               describe an ndarray
+    @param[in] in_object      whether the size belongs to a BJData object, which does not
+                              support ND-array dimension vectors
 
     @return whether size determination completed
     */
-    bool get_ubjson_size_value(std::size_t& result, bool& is_ndarray, char_int_type prefix = 0, char_int_type ndarray_dtype = 0)
+    bool get_ubjson_size_value(std::size_t& result, bool& is_ndarray, char_int_type prefix = 0, char_int_type ndarray_dtype = 0, bool in_object = false)
     {
         if (prefix == 0)
         {
@@ -23168,6 +23200,10 @@ class binary_reader
                 {
                     return last_byte_error(exception_id::invalid_string_or_size, "ndarray dimensional vector is not allowed", "size");
                 }
+                if (in_object)
+                {
+                    return last_byte_error(exception_id::unexpected_byte, "BJData object does not support ND-array size in optimized format", "object");
+                }
                 std::vector<size_t> dim;
                 if (JSON_HEDLEY_UNLIKELY(!get_ubjson_ndarray_size(dim)))
                 {
@@ -23189,33 +23225,11 @@ class binary_reader
                         }
                     }
 
-                    if (JSON_HEDLEY_UNLIKELY(!sax->start_object(3)))
+                    if (ndarray_dtype == 0)
                     {
-                        return false;
+                        return last_byte_error(exception_id::unexpected_byte, "ndarray requires both type and size", "size");
                     }
 
-                    // the element type precedes the dimension vector (see get_ubjson_size_type)
-                    // and is passed down as ndarray_dtype; emit it here so the annotation keys
-                    // follow the documented _ArrayType_, _ArraySize_, _ArrayData_ order
-                    if (ndarray_dtype != 0)
-                    {
-                        // every optimized type marker is_valid_optimized_type() accepts for BJData has a name
-                        const char* type_name = bjd_type_name(ndarray_dtype);
-                        JSON_ASSERT(type_name != nullptr);
-
-                        string_t type_key = "_ArrayType_";
-                        string_t type = type_name; // sax->string() takes a reference
-                        if (JSON_HEDLEY_UNLIKELY(!sax->key(type_key) || !sax->string(type)))
-                        {
-                            return false;
-                        }
-                    }
-
-                    string_t key = "_ArraySize_";
-                    if (JSON_HEDLEY_UNLIKELY(!sax->key(key) || !sax->start_array(dim.size())))
-                    {
-                        return false;
-                    }
                     result = 1;
                     for (auto i : dim)
                     {
@@ -23239,6 +23253,34 @@ class binary_reader
                         {
                             return out_of_range_error(exception_id::container_too_large, "excessive ndarray size caused overflow", "size");
                         }
+                    }
+
+                    if (JSON_HEDLEY_UNLIKELY(!sax->start_object(3)))
+                    {
+                        return false;
+                    }
+
+                    // the element type precedes the dimension vector (see get_ubjson_size_type)
+                    // and is passed down as ndarray_dtype (non-zero here, since untyped
+                    // ndarrays are rejected above); emit it here so the annotation keys
+                    // follow the documented _ArrayType_, _ArraySize_, _ArrayData_ order
+                    const char* type_name = bjd_type_name(ndarray_dtype);
+                    JSON_ASSERT(type_name != nullptr);
+
+                    string_t type_key = "_ArrayType_";
+                    string_t type = type_name; // sax->string() takes a reference
+                    if (JSON_HEDLEY_UNLIKELY(!sax->key(type_key) || !sax->string(type)))
+                    {
+                        return false;
+                    }
+
+                    string_t key = "_ArraySize_";
+                    if (JSON_HEDLEY_UNLIKELY(!sax->key(key) || !sax->start_array(dim.size())))
+                    {
+                        return false;
+                    }
+                    for (auto i : dim)
+                    {
                         if (JSON_HEDLEY_UNLIKELY(!emit_unsigned(i)))
                         {
                             return false;
@@ -23265,10 +23307,11 @@ class binary_reader
 
     @param[out] result  pair of the size and the type
     @param[in] inside_ndarray  whether the parser is parsing an ND array dimensional vector
+    @param[in] is_object       whether the container is an object (which forbids ND-array sizes)
 
     @return whether pair creation completed
     */
-    bool get_ubjson_size_type(std::pair<std::size_t, char_int_type>& result, bool inside_ndarray = false)
+    bool get_ubjson_size_type(std::pair<std::size_t, char_int_type>& result, bool inside_ndarray = false, bool is_object = false)
     {
         result.first = npos; // size
         result.second = 0; // type
@@ -23307,7 +23350,7 @@ class binary_reader
                 return last_byte_error(exception_id::unexpected_byte, "expected '#' after type information", "size", "");
             }
 
-            const bool is_error = get_ubjson_size_value(result.first, is_ndarray, 0, result.second);
+            const bool is_error = get_ubjson_size_value(result.first, is_ndarray, 0, result.second, is_object);
             // an ndarray was read here only if the flag flipped; when it was
             // seeded true, get_ubjson_size_value() already rejected the nested
             // dimension vector
@@ -23320,12 +23363,7 @@ class binary_reader
 
         if (current == '#')
         {
-            const bool is_error = get_ubjson_size_value(result.first, is_ndarray);
-            if (is_ndarray && !inside_ndarray)
-            {
-                return last_byte_error(exception_id::unexpected_byte, "ndarray requires both type and size", "size");
-            }
-            return is_error;
+            return get_ubjson_size_value(result.first, is_ndarray, 0, 0, is_object);
         }
 
         return true;
@@ -23754,15 +23792,9 @@ class binary_reader
     bool get_ubjson_object()
     {
         std::pair<std::size_t, char_int_type> size_and_type;
-        if (JSON_HEDLEY_UNLIKELY(!get_ubjson_size_type(size_and_type)))
+        if (JSON_HEDLEY_UNLIKELY(!get_ubjson_size_type(size_and_type, false, true)))
         {
             return false;
-        }
-
-        // do not accept ND-array size in objects in BJData
-        if ((size_and_type.second & (1 << 8)) != 0)
-        {
-            return last_byte_error(exception_id::unexpected_byte, "BJData object does not support ND-array size in optimized format", "object");
         }
 
         if (size_and_type.first != npos)
@@ -27364,8 +27396,8 @@ class iter_impl // NOLINT(cppcoreguidelines-special-member-functions,hicpp-speci
             return &*m_it.array_iterator;
         }
 
-        // neither array nor object: a primitive value
-        if (JSON_HEDLEY_LIKELY(m_it.primitive_iterator.is_begin()))
+        // neither array nor object: a primitive value (null has no value to point to)
+        if (JSON_HEDLEY_LIKELY(m_object->m_data.m_type != value_t::null && m_it.primitive_iterator.is_begin()))
         {
             return m_object;
         }
@@ -37250,6 +37282,27 @@ NLOHMANN_JSON_NAMESPACE_BEGIN
 namespace detail
 {
 
+/// the two digits of the numbers up to 99
+inline const std::array<std::array<char, 2>, 100>& digits_to_99() noexcept
+{
+    static constexpr std::array<std::array<char, 2>, 100> digits
+    {
+        {
+            {{'0', '0'}}, {{'0', '1'}}, {{'0', '2'}}, {{'0', '3'}}, {{'0', '4'}}, {{'0', '5'}}, {{'0', '6'}}, {{'0', '7'}}, {{'0', '8'}}, {{'0', '9'}},
+            {{'1', '0'}}, {{'1', '1'}}, {{'1', '2'}}, {{'1', '3'}}, {{'1', '4'}}, {{'1', '5'}}, {{'1', '6'}}, {{'1', '7'}}, {{'1', '8'}}, {{'1', '9'}},
+            {{'2', '0'}}, {{'2', '1'}}, {{'2', '2'}}, {{'2', '3'}}, {{'2', '4'}}, {{'2', '5'}}, {{'2', '6'}}, {{'2', '7'}}, {{'2', '8'}}, {{'2', '9'}},
+            {{'3', '0'}}, {{'3', '1'}}, {{'3', '2'}}, {{'3', '3'}}, {{'3', '4'}}, {{'3', '5'}}, {{'3', '6'}}, {{'3', '7'}}, {{'3', '8'}}, {{'3', '9'}},
+            {{'4', '0'}}, {{'4', '1'}}, {{'4', '2'}}, {{'4', '3'}}, {{'4', '4'}}, {{'4', '5'}}, {{'4', '6'}}, {{'4', '7'}}, {{'4', '8'}}, {{'4', '9'}},
+            {{'5', '0'}}, {{'5', '1'}}, {{'5', '2'}}, {{'5', '3'}}, {{'5', '4'}}, {{'5', '5'}}, {{'5', '6'}}, {{'5', '7'}}, {{'5', '8'}}, {{'5', '9'}},
+            {{'6', '0'}}, {{'6', '1'}}, {{'6', '2'}}, {{'6', '3'}}, {{'6', '4'}}, {{'6', '5'}}, {{'6', '6'}}, {{'6', '7'}}, {{'6', '8'}}, {{'6', '9'}},
+            {{'7', '0'}}, {{'7', '1'}}, {{'7', '2'}}, {{'7', '3'}}, {{'7', '4'}}, {{'7', '5'}}, {{'7', '6'}}, {{'7', '7'}}, {{'7', '8'}}, {{'7', '9'}},
+            {{'8', '0'}}, {{'8', '1'}}, {{'8', '2'}}, {{'8', '3'}}, {{'8', '4'}}, {{'8', '5'}}, {{'8', '6'}}, {{'8', '7'}}, {{'8', '8'}}, {{'8', '9'}},
+            {{'9', '0'}}, {{'9', '1'}}, {{'9', '2'}}, {{'9', '3'}}, {{'9', '4'}}, {{'9', '5'}}, {{'9', '6'}}, {{'9', '7'}}, {{'9', '8'}}, {{'9', '9'}},
+        }
+    };
+    return digits;
+}
+
 /*!
 @brief implements binary to decimal floating-point conversion: the shortest
 digits of Zmij (see zmij.hpp) for IEEE 754 binary64 and binary32 numbers, and
@@ -38141,48 +38194,29 @@ void grisu2(char* buf, int& len, int& decimal_exponent, FloatType value)
 @brief appends a decimal representation of e to buf
 @return a pointer to the element following the exponent.
 @pre -1000 < e < 1000
+@note always inlined: Clang otherwise calls it from write_decimal() and
+      write_shortest()
 */
 JSON_HEDLEY_NON_NULL(1)
 JSON_HEDLEY_RETURNS_NON_NULL
-inline char* append_exponent(char* buf, int e)
+JSON_HEDLEY_ALWAYS_INLINE char* append_exponent(char* buf, int e) noexcept
 {
-    JSON_ASSERT(e > -1000);
-    JSON_ASSERT(e <  1000);
+    JSON_ASSERT(e > -1000 && e < 1000);
 
-    if (e < 0)
-    {
-        e = -e;
-        *buf++ = '-';
-    }
-    else
-    {
-        *buf++ = '+';
-    }
-
-    auto k = static_cast<std::uint32_t>(e);
-    if (k < 10)
-    {
-        // Always print at least two digits in the exponent.
-        // This is for compatibility with printf("%g").
-        *buf++ = '0';
-        *buf++ = static_cast<char>('0' + k);
-    }
-    else if (k < 100)
-    {
-        *buf++ = static_cast<char>('0' + (k / 10));
-        k %= 10;
-        *buf++ = static_cast<char>('0' + k);
-    }
-    else
-    {
-        *buf++ = static_cast<char>('0' + (k / 100));
-        k %= 100;
-        *buf++ = static_cast<char>('0' + (k / 10));
-        k %= 10;
-        *buf++ = static_cast<char>('0' + k);
-    }
-
-    return buf;
+    const int negative = static_cast<int>(e < 0);
+    const auto k = static_cast<std::uint32_t>(e < 0 ? -e : e);
+    const std::uint32_t hundreds = (k * 41u) >> 12u; // k / 100 (k is below 1000)
+    buf[0] = static_cast<char>('+' + (negative * ('-' - '+')));
+    // Always print at least two digits in the exponent.
+    // This is for compatibility with printf("%g").
+    // The hundreds come first, and the other two digits after them: over
+    // them if there are none.
+    buf[1] = static_cast<char>('0' + hundreds);
+    char* const last_two = buf + 1 + static_cast<int>(hundreds != 0);
+    const auto& pair = digits_to_99()[k - (hundreds * 100u)];
+    last_two[0] = pair[0];
+    last_two[1] = pair[1];
+    return last_two + 2;
 }
 
 /*!
@@ -38365,20 +38399,13 @@ inline char* write_decimal(char* first, std::uint64_t digits, int exp) noexcept
         return first + (point >= len ? point + 2 : len + 1);
     }
 
-    // d.igitse+XX, with at least two exponent digits (as append_exponent())
+    // d.igitse+XX
     std::memcpy(first, s0, 16);
     std::memcpy(first + 2, s0 + 1, 16);
     first[1] = '.';
     char* const end = first + (k == 1 ? 1 : k + 1);
-    const int e = n - 1;
-    const auto ea = e < 0 ? 0u - static_cast<unsigned>(e) : static_cast<unsigned>(e); // (unsigned: no signed overflow to assume)
-    const bool three = ea >= 100;
-    end[0] = 'e';
-    end[1] = e < 0 ? '-' : '+';
-    end[2] = static_cast<char>('0' + (three ? ea / 100 : (ea / 10) % 10));
-    end[3] = static_cast<char>('0' + (three ? (ea / 10) % 10 : ea % 10));
-    end[4] = static_cast<char>('0' + (ea % 10));
-    return end + (three ? 5 : 4);
+    *end = 'e';
+    return append_exponent(end + 1, n - 1);
 }
 
 /*!
@@ -38489,8 +38516,10 @@ inline char* write_shortest(char* first, const zmij::shortest_decimal d) noexcep
         const __m128i after = _mm_cmpgt_epi8(index, at);
         const __m128i text = _mm_or_si128(_mm_or_si128(_mm_and_si128(s, before), _mm_and_si128(_mm_slli_si128(s, 1), after)),
                                           _mm_andnot_si128(_mm_or_si128(before, after), _mm_set1_epi8('.')));
+        // all 16 digits one byte further on puts the 16th in place; the text
+        // then overwrites the 15 before it
+        store_16(first + 1);
         std::memcpy(first, &text, 16);
-        first[16] = static_cast<char>(_mm_extract_epi16(s, 7) >> 8);
         first[17] = s16;
         // NOLINTEND(portability-simd-intrinsics)
 #elif JSON_DTOA_NEON
@@ -38519,21 +38548,14 @@ inline char* write_shortest(char* first, const zmij::shortest_decimal d) noexcep
         first[18 - n] = s16;
         return first + 2 - n + len;
     }
-    // d.igitse+XX, with at least two exponent digits (as append_exponent())
+    // d.igitse+XX
     store_16(first + 1);
     first[17] = s16;
     first[0] = first_digit;
     first[1] = '.';
     char* const end = first + (len == 1 ? 1 : len + 1);
-    const int e = n - 1;
-    const auto ea = e < 0 ? 0u - static_cast<unsigned>(e) : static_cast<unsigned>(e); // (unsigned: no signed overflow to assume)
-    const bool three = ea >= 100;
-    end[0] = 'e';
-    end[1] = e < 0 ? '-' : '+';
-    end[2] = static_cast<char>('0' + (three ? ea / 100 : (ea / 10) % 10));
-    end[3] = static_cast<char>('0' + (three ? (ea / 10) % 10 : ea % 10));
-    end[4] = static_cast<char>('0' + (ea % 10));
-    return end + (three ? 5 : 4);
+    *end = 'e';
+    return append_exponent(end + 1, n - 1);
 }
 
 /// the powers of ten up to 10^19 (all that fit in std::uint64_t)
@@ -40800,22 +40822,6 @@ class serializer
                    int > = 0 >
     void dump_integer(NumberType x)
     {
-        static constexpr std::array<std::array<char, 2>, 100> digits_to_99
-        {
-            {
-                {{'0', '0'}}, {{'0', '1'}}, {{'0', '2'}}, {{'0', '3'}}, {{'0', '4'}}, {{'0', '5'}}, {{'0', '6'}}, {{'0', '7'}}, {{'0', '8'}}, {{'0', '9'}},
-                {{'1', '0'}}, {{'1', '1'}}, {{'1', '2'}}, {{'1', '3'}}, {{'1', '4'}}, {{'1', '5'}}, {{'1', '6'}}, {{'1', '7'}}, {{'1', '8'}}, {{'1', '9'}},
-                {{'2', '0'}}, {{'2', '1'}}, {{'2', '2'}}, {{'2', '3'}}, {{'2', '4'}}, {{'2', '5'}}, {{'2', '6'}}, {{'2', '7'}}, {{'2', '8'}}, {{'2', '9'}},
-                {{'3', '0'}}, {{'3', '1'}}, {{'3', '2'}}, {{'3', '3'}}, {{'3', '4'}}, {{'3', '5'}}, {{'3', '6'}}, {{'3', '7'}}, {{'3', '8'}}, {{'3', '9'}},
-                {{'4', '0'}}, {{'4', '1'}}, {{'4', '2'}}, {{'4', '3'}}, {{'4', '4'}}, {{'4', '5'}}, {{'4', '6'}}, {{'4', '7'}}, {{'4', '8'}}, {{'4', '9'}},
-                {{'5', '0'}}, {{'5', '1'}}, {{'5', '2'}}, {{'5', '3'}}, {{'5', '4'}}, {{'5', '5'}}, {{'5', '6'}}, {{'5', '7'}}, {{'5', '8'}}, {{'5', '9'}},
-                {{'6', '0'}}, {{'6', '1'}}, {{'6', '2'}}, {{'6', '3'}}, {{'6', '4'}}, {{'6', '5'}}, {{'6', '6'}}, {{'6', '7'}}, {{'6', '8'}}, {{'6', '9'}},
-                {{'7', '0'}}, {{'7', '1'}}, {{'7', '2'}}, {{'7', '3'}}, {{'7', '4'}}, {{'7', '5'}}, {{'7', '6'}}, {{'7', '7'}}, {{'7', '8'}}, {{'7', '9'}},
-                {{'8', '0'}}, {{'8', '1'}}, {{'8', '2'}}, {{'8', '3'}}, {{'8', '4'}}, {{'8', '5'}}, {{'8', '6'}}, {{'8', '7'}}, {{'8', '8'}}, {{'8', '9'}},
-                {{'9', '0'}}, {{'9', '1'}}, {{'9', '2'}}, {{'9', '3'}}, {{'9', '4'}}, {{'9', '5'}}, {{'9', '6'}}, {{'9', '7'}}, {{'9', '8'}}, {{'9', '9'}},
-            }
-        };
-
         // special case for "0"
         if (x == 0)
         {
@@ -40898,15 +40904,15 @@ class serializer
         {
             const auto digits_index = static_cast<unsigned>((abs_value % 100));
             abs_value /= 100;
-            *(--buffer_ptr) = digits_to_99[digits_index][1];
-            *(--buffer_ptr) = digits_to_99[digits_index][0];
+            *(--buffer_ptr) = digits_to_99()[digits_index][1];
+            *(--buffer_ptr) = digits_to_99()[digits_index][0];
         }
 
         if (abs_value >= 10)
         {
             const auto digits_index = static_cast<unsigned>(abs_value);
-            *(--buffer_ptr) = digits_to_99[digits_index][1];
-            *(--buffer_ptr) = digits_to_99[digits_index][0];
+            *(--buffer_ptr) = digits_to_99()[digits_index][1];
+            *(--buffer_ptr) = digits_to_99()[digits_index][0];
         }
         else
         {
@@ -43667,9 +43673,12 @@ public:
         // Equality then finds the entry by its key; an ordering,
         // or an object type that compares its entries in
         // sequence (ordered_map), is decided by the key itself.
+        // So is equality of an object type sorted by key: two
+        // such objects with the same keys enumerate them in the
+        // same order, so differing keys mean differing objects.
         // A ternary keeps this a compile-time constant without
         // triggering MSVC C4127 as an if would.
-        const auto found = (!Ordered && !detail::is_ordered_map<object_t>::value)
+        const auto found = (!Ordered && !detail::is_ordered_map<object_t>::value && !detail::is_key_sorted_map<object_t>::value)
         ? rhs_object.find(key) : rhs_object.cend();
         // the object's comparator may find an entry whose
         // key is only equivalent, not equal, to this one
@@ -48729,19 +48738,18 @@ public:
     /// @note object equality ignores member order (RFC 6902, Section 4.6)
     static bool patch_test_equal(const_reference lhs, const_reference rhs)
     {
-        return patch_test_equal_dispatch<equal_bounded_containers::value>(lhs, rhs, equal_bounded_containers {});
+        return patch_test_equal_dispatch(lhs, rhs, detail::is_key_sorted_map<object_t> {});
     }
 
-    template<bool StandardContainers>
-    static bool patch_test_equal_dispatch(const_reference lhs, const_reference rhs, std::true_type /*standard containers*/)
+    static bool patch_test_equal_dispatch(const_reference lhs, const_reference rhs, std::true_type /*sorted by key*/)
     {
-        // std::map orders its members by key, so operator== already ignores
+        // an object type sorted by key (std::map, say) enumerates two objects
+        // with the same keys in the same order, so operator== already ignores
         // insertion order; it also bounds its own recursion depth
         return lhs == rhs;
     }
 
-    template<bool StandardContainers>
-    static bool patch_test_equal_dispatch(const_reference lhs, const_reference rhs, std::false_type /*other containers*/)
+    static bool patch_test_equal_dispatch(const_reference lhs, const_reference rhs, std::false_type /*other object types*/)
     {
         return equal_dispatch<true>(lhs, rhs, std::false_type {});
     }
