@@ -365,6 +365,7 @@ namespace
             {
                 GtkWidget* menuItem = gtk_menu_item_new_with_label(ItemText(item));
                 GtkWidget* submenu = gtk_menu_new();
+                g_signal_connect(submenu, "map", G_CALLBACK(OnMenuMap), window);
 
                 AppendChildren(submenu, model, index, window, roles, items, accelGroup, used);
 
@@ -381,6 +382,7 @@ namespace
             // its accelerator. Same choice as the Win32 backend.
             GtkWidget* menuItem = gtk_menu_item_new_with_label(ItemText(item));
             GtkWidget* submenu = gtk_menu_new();
+            g_signal_connect(submenu, "map", G_CALLBACK(OnMenuMap), window);
             GtkWidget* commandWidget = BuildCommandItem(item, window, roles, items, accelGroup, used);
 
             gtk_menu_shell_append(GTK_MENU_SHELL(submenu), commandWidget);

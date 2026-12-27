@@ -3,6 +3,7 @@
 #include "Photino.Linux.State.h"
 #include "Photino.Callbacks.h"
 #include "Photino.Memory.h"
+#include "Photino.Menu.Backend.h"
 #include "Photino.Strings.h"
 
 #include "Dependencies/json.hpp"
@@ -394,6 +395,21 @@ namespace
         default:
             break;
         }
+
+        // Reload availability depends on the committed URL; history availability follows the
+        // WebKit back-forward list, which reports its own changes separately.
+        RefreshNavigationRoleStates(*instance);
+    }
+
+    void on_back_forward_list_changed(WebKitBackForwardList* list, WebKitBackForwardListItem* itemAdded,
+                                      gpointer itemsRemoved, gpointer self)
+    {
+        (void)list;
+        (void)itemAdded;
+        (void)itemsRemoved;
+
+        if (auto* instance = static_cast<Photino*>(self))
+            RefreshNavigationRoleStates(*instance);
     }
 
     gboolean on_webview_load_failed(WebKitWebView* webView, WebKitLoadEvent loadEvent, const gchar* failingUri, GError* error, gpointer self)
@@ -1148,6 +1164,13 @@ bool Photino::EnsureWebViewAttached()
     g_signal_connect(platform_->webview, "load-failed",
                      G_CALLBACK(on_webview_load_failed),
                      this);
+
+    if (WebKitBackForwardList* backForwardList = webkit_web_view_get_back_forward_list(WEBKIT_WEB_VIEW(platform_->webview)))
+    {
+        g_signal_connect(backForwardList, "changed",
+                         G_CALLBACK(on_back_forward_list_changed),
+                         this);
+    }
 
     g_signal_connect(platform_->webview, "notify::zoom-level",
                      G_CALLBACK(on_webview_zoom_level_changed),
