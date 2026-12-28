@@ -86,10 +86,15 @@ namespace PhotinoX::Native
         PlatformString injectedScriptId;
 
         bool webViewInitialized = false;
+
         // Set once the first navigation has been issued. Until then there is no document to
         // reload, so the Set*Enabled methods must not reload: doing so would discard a
         // still-pending navigation.
         bool initialNavigationIssued = false;
+
+        // True while the WebView2 controller is hidden because the window is minimized.
+        // Hide()/Initialize() keep the WebView rendering, so only our own hide is undone.
+        bool webViewHiddenForMinimize = false;
 
         // First failure of the WebView2 attach sequence, S_OK while everything is fine. The
         // attach is asynchronous, so a broken environment or controller leaves a window without

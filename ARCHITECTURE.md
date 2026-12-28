@@ -121,6 +121,10 @@ Window zoom is exposed through `Photino_GetZoom`/`Photino_SetZoom` and the `Phot
 
 `WebMessageReceivedCallback` receives the UTF-8 string payload and the sender URI; `Photino_SendWebMessage` sends a UTF-8 string. The channel is string-only in both directions on all three backends: Windows reads `TryGetWebMessageAsString` and ignores payloads that are not strings, macOS ignores a `WKScriptMessage.body` that is not an `NSString`, and Linux ignores a `JSCValue` that is not a string (`jsc_value_is_string`). Windows sends with `PostWebMessageAsString`; macOS and Linux evaluate `__dispatchMessageCallback` with a JavaScript string. Structured payloads must be serialized to strings by the application; non-string JavaScript values are not delivered.
 
+## WebView visibility
+
+WebView2 does not receive minimize/restore notifications from the parent window, and [Microsoft recommends](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2controller.isvisible) setting `ICoreWebView2Controller::IsVisible` to false while the app window is minimized and back to true on restore, which bounds background activity and releases caches. On Windows, `Photino::UpdateWindowState()` calls `UpdateWebViewVisibilityForWindowState()`: the controller is hidden with `put_IsVisible(FALSE)` when the window is minimized and shown with `put_IsVisible(TRUE)` only after that hide and only while the window itself is visible. `webViewHiddenForMinimize` describes the current controller and is cleared in `CloseWebView()`. The rendering policy of `Initialize()`/`Hide()` is unchanged: a hidden window keeps rendering, and only the hide caused by minimization is undone on restore.
+
 ## Contract checks and build modes
 
 The makefile keeps the native `assert` checks enabled by default, so a local build reports a broken native contract instead of silently ignoring it. The binaries that go into the NuGet package are built with `RELEASE=1`, which defines `NDEBUG`:

@@ -1292,6 +1292,9 @@ HRESULT Photino::HandleWebViewControllerCreated(HRESULT result, ICoreWebView2Con
             .Get());
     if (FAILED(hr)) return hr;
 
+    // The window may already be minimized while the controller is being created.
+    UpdateWebViewVisibilityForWindowState();
+
     return S_OK;
 }
 
@@ -1596,6 +1599,30 @@ void Photino::AttachWebView()
     }
 }
 
+void Photino::UpdateWebViewVisibilityForWindowState() noexcept
+{
+    if (!platform_->hWnd || !platform_->webViewController)
+        return;
+
+    if (IsMinimized())
+    {
+        if (platform_->webViewHiddenForMinimize)
+            return;
+
+        if (SUCCEEDED(platform_->webViewController->put_IsVisible(FALSE)))
+            platform_->webViewHiddenForMinimize = true;
+        return;
+    }
+
+    // Hide()/Initialize() keep the WebView rendering; restore visibility only for a
+    // controller hidden by our own minimize, and only while the window is actually visible.
+    if (!platform_->webViewHiddenForMinimize || !IsVisible())
+        return;
+
+    if (SUCCEEDED(platform_->webViewController->put_IsVisible(TRUE)))
+        platform_->webViewHiddenForMinimize = false;
+}
+
 void Photino::RefitContent() const
 {
     if (!platform_->webViewController || !platform_->hWnd)
@@ -1771,6 +1798,7 @@ void Photino::CloseWebView()
 
     platform_->webViewInitialized = false;
     platform_->initialNavigationIssued = false;
+    platform_->webViewHiddenForMinimize = false;
     platform_->injectedScriptId.clear();
 }
 

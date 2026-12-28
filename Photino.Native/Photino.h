@@ -141,6 +141,7 @@ namespace PhotinoX::Native
         bool EnterFullScreen();
         bool ExitFullScreen();
         bool ShowWindowAfterFullScreenExit(int showCommand);
+        void UpdateWebViewVisibilityForWindowState() noexcept;
 
 #elif defined(__linux__)
         void ApplyGeometryHints();

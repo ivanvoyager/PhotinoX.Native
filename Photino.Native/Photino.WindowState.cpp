@@ -74,6 +74,10 @@ bool Photino::ChangeWindowState(PhotinoWindowState state) noexcept
 
 bool Photino::UpdateWindowState() noexcept
 {
+#ifdef _WIN32
+    UpdateWebViewVisibilityForWindowState();
+#endif
+
     const auto oldState = options_.windowState;
     const auto newState = GetPlatformWindowState();
 
