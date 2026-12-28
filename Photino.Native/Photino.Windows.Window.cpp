@@ -916,10 +916,12 @@ void Photino::SetResizable(const bool resizable)
 
     LONG_PTR style = GetWindowLongPtrW(platform_->hWnd, GWL_STYLE);
 
+    // A fixed-size window keeps the Minimize box, matching macOS and Linux:
+    // only the resize frame and Maximize are removed.
     if (resizable)
         style |= (WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
     else
-        style &= ~(WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX);
+        style &= ~(WS_THICKFRAME | WS_MAXIMIZEBOX);
 
     SetLastError(0);
     LONG_PTR previousStyle = SetWindowLongPtrW(platform_->hWnd, GWL_STYLE, style);
