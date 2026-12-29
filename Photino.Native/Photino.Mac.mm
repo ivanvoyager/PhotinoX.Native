@@ -9,6 +9,7 @@
 #import "Photino.Mac.WindowDelegate.h"
 
 #include "Photino.h"
+#include "Photino.JavaScriptExecutor.h"
 #include "Photino.Application.Mac.h"
 #include "Photino.Application.Mac.Menu.h"
 #include "Photino.Mac.State.h"
@@ -40,7 +41,9 @@ void Photino::Register()
     ApplyDefaultApplicationMenu();
 }
 
-Photino::Photino(PhotinoInitParams* initParams) : platform_(std::make_unique<MacState>())
+Photino::Photino(PhotinoInitParams* initParams)
+    : platform_(std::make_unique<MacState>()),
+      javaScriptExecutor_(std::make_unique<JavaScriptExecutor>(*this))
 {
     Register();
 
@@ -185,6 +188,10 @@ Photino::Photino(PhotinoInitParams* initParams) : platform_(std::make_unique<Mac
 
 Photino::~Photino()
 {
+    // A window closed outside the delegate callback must not leave pending script operations
+    // behind: complete them with Closed before the WebView is released.
+    CloseJavaScriptExecutor();
+
     StopInteractiveWindowOperation();
 
     // Stop KVO and pinch callbacks before any ObjC object can outlive this C++ instance.

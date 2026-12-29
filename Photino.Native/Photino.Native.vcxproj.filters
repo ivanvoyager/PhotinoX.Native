@@ -150,6 +150,9 @@
     <None Include="Photino.Mac.Browser.mm">
       <Filter>Source Files</Filter>
     </None>
+    <None Include="Photino.Mac.JavaScriptExecutor.mm">
+      <Filter>Source Files</Filter>
+    </None>
     <None Include="Photino.Application.Mac.mm">
       <Filter>Source Files</Filter>
     </None>

@@ -1775,6 +1775,10 @@ void Photino::OpenDevTools() const
 
 void Photino::CloseWebView()
 {
+    // Pending script operations complete before the engine is released: the state is freed here
+    // and any completion WebView2 still delivers during Close becomes a no-op.
+    CloseJavaScriptExecutor();
+
     // The WebView controls are being released: invalidate the token first so queued events or
     // completions see that the window no longer has a WebView and return without touching it.
     platform_->webView2AttachToken.reset();

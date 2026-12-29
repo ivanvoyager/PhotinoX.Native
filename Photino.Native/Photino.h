@@ -41,6 +41,7 @@ namespace PhotinoX::Native
 #endif
 
     class PhotinoDialog;
+    class JavaScriptExecutor;
 
     class Photino
     {
@@ -52,6 +53,10 @@ namespace PhotinoX::Native
 #elif defined(__APPLE__)
         std::unique_ptr<MacState> platform_;
 #endif
+        // Pending ExecuteScript operations of this window. Declared after platform_ so it is
+        // destroyed before the platform state; the close paths call CloseJavaScriptExecutor()
+        // explicitly before the engine is released.
+        std::unique_ptr<JavaScriptExecutor> javaScriptExecutor_;
         CreatedCallback createdCallback_ = nullptr;
         ClosingCallback closingCallback_ = nullptr;
         ClosedCallback closedCallback_ = nullptr;
@@ -156,6 +161,7 @@ namespace PhotinoX::Native
         bool EnsureWebViewAttached();
         void AddCustomSchemeHandlers();
         void SetWebKitSettings();
+
 #elif defined(__APPLE__)
         std::vector<Monitor> GetMonitors() const;
 
@@ -169,6 +175,7 @@ namespace PhotinoX::Native
 
         void SetUserAgent(const PlatformString& userAgent);
         void ConfigureWebViewPreferences();
+
 #endif
     public:
         static void Register();
@@ -340,7 +347,30 @@ namespace PhotinoX::Native
         void NavigateToString(const PlatformString& content) const;
         void NavigateToUrl(const PlatformString& url) const;
 
+        // Delivers a message from native to the page bridge installed in the current document:
+        // WebView2 posts it as a web message string, while macOS and Linux call the injected
+        // __dispatchMessageCallback with the JSON-escaped text. Does nothing before a web view
+        // is attached; must be called on the UI thread.
         void SendWebMessage(const PlatformString& message) const;
+
+        // ExecuteScript runs script in the document the engine chooses at execution time and
+        // reports the result through the per-call terminal callback: onCompleted is invoked
+        // exactly once for an accepted operation, and after it returns Native never touches state
+        // again. Must be called on the UI thread of the window (Windows STA/message-loop thread,
+        // macOS main thread, Linux GTK main thread); the callback is invoked on that same thread,
+        // and a call from another thread returns WrongThread before the platform WebView API is
+        // called. The window must stay valid for the duration of the call. Returns Ok when the
+        // operation is accepted (the callback follows, possibly before the call returns); any
+        // other status is an immediate rejection with no callback, and state stays owned by the
+        // caller.
+        PhotinoScriptStatus ExecuteScript(const PlatformString& script,
+            ScriptCompletedCallback onCompleted, void* state) noexcept;
+
+        // Closes the per-window executor: completes every pending ExecuteScript operation with
+        // Closed and rejects new ones until the instance is gone. The window close paths call it
+        // before releasing the engine, so managed tasks finish at close and a late engine
+        // completion becomes a no-op.
+        void CloseJavaScriptExecutor() noexcept;
 
         bool AddCustomSchemeName(Utf8String scheme);
 

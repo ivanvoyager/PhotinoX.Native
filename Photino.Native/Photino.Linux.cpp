@@ -1,4 +1,5 @@
 #include "Photino.h"
+#include "Photino.JavaScriptExecutor.h"
 #include "Photino.Dialog.h"
 #include "Photino.Application.h"
 #include "Photino.Geometry.h"
@@ -90,6 +91,10 @@ namespace
     {
         auto instance = static_cast<Photino*>(self);
         if (!instance) return;
+
+        // Pending scripts complete before the engine is torn down: the managed task ends with
+        // Closed and a late WebKitGTK completion only finds a completed operation.
+        instance->CloseJavaScriptExecutor();
 
         instance->InvokeClosed();
 
@@ -326,7 +331,9 @@ void Photino::Register()
     });
 }
 
-Photino::Photino(PhotinoInitParams* initParams) : platform_(std::make_unique<LinuxState>())
+Photino::Photino(PhotinoInitParams* initParams)
+    : platform_(std::make_unique<LinuxState>()),
+      javaScriptExecutor_(std::make_unique<JavaScriptExecutor>(*this))
 {
     Register();
 
@@ -509,6 +516,10 @@ Photino::Photino(PhotinoInitParams* initParams) : platform_(std::make_unique<Lin
 
 Photino::~Photino()
 {
+    // The window may be destroyed outside the widget-destroyed path; pending scripts must not
+    // outlive the native window.
+    CloseJavaScriptExecutor();
+
     // Runs while the window is being destroyed: the accelerator group has to go back before the
     // window drops the last reference to it, the widgets are left to GTK.
     ReleaseWindowMenu(this);

@@ -137,6 +137,10 @@ using namespace PhotinoX::Native;
     Photino* instance = photino;
     photino = nullptr;
 
+    // Pending scripts complete before the window goes away: managed tasks finish with Closed
+    // and a late WebKit completion only finds a completed operation.
+    instance->CloseJavaScriptExecutor();
+
     instance->InvokeClosed();
 
     NSWindow* window = (NSWindow*)notification.object;
