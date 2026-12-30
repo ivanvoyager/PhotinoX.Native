@@ -8,6 +8,30 @@ using namespace PhotinoX::Native;
 
 extern "C"
 {
+    // Runs JavaScript in the document the engine picks at execution time and reports the result
+    // through the per-call terminal callback. Added in ABI 13. Must be called on the UI thread
+    // that owns the window (the Windows STA/message-loop thread, the macOS main thread or the
+    // Linux GTK main thread); onCompleted is invoked on that same thread. Wrappers marshal calls
+    // there through the application dispatcher; a direct call from another thread is not
+    // supported and is rejected with PhotinoScriptStatus::WrongThread before the platform WebView
+    // API is called. The instance pointer must remain valid for the duration of the call;
+    // WrongThread protects a live window from a wrong-thread call and does not make a destroyed
+    // pointer callable. Returns PhotinoScriptStatus_Ok (0) when the operation is accepted:
+    // onCompleted is invoked exactly once regardless of the outcome (resultJson for Ok,
+    // exceptionJson for JavaScriptException and a diagnostic message for NotSupported; both are
+    // null for Closed and NotAvailable), possibly before this call returns, and after it returns
+    // Native never touches state again. Any other return value is an immediate rejection: no
+    // callback is invoked and state stays owned by the caller.
+    PHOTINO_EXPORT int Photino_ExecuteScript(Photino* instance, Utf8String script,
+        const ScriptCompletedCallback onCompleted, void* state)
+    {
+        assert(instance);
+        if (!instance || !script || !onCompleted)
+            return static_cast<int>(PhotinoScriptStatus::InvalidArgument);
+
+        return static_cast<int>(instance->ExecuteScript(ToPlatformString(script), onCompleted, state));
+    }
+
     PHOTINO_EXPORT void Photino_GetTransparentEnabled(const Photino* instance, bool* enabled)
     {
         assert(instance);

@@ -284,10 +284,12 @@
     <ClCompile Include="Exports.Application.Notifications.cpp" />
     <ClCompile Include="Photino.Application.Callbacks.cpp" />
     <ClCompile Include="Photino.Windows.WebView2Environment.cpp" />
+    <ClCompile Include="Photino.JavaScriptExecutor.cpp" />
+    <ClCompile Include="Photino.Windows.JavaScriptExecutor.cpp" />
     <ClCompile Include="Photino.WindowState.cpp" />
-    <None Include="Photino.Application.Mac.mm" />
     <None Include="Photino.Linux.Window.cpp" />
     <None Include="Photino.Linux.Browser.cpp" />
+    <None Include="Photino.Linux.JavaScriptExecutor.cpp" />
     <ClCompile Include="Photino.Application.cpp" />
     <ClCompile Include="Photino.Application.InvokeQueue.cpp" />
     <ClCompile Include="Photino.Application.WindowCollection.cpp" />
@@ -329,6 +331,7 @@
     <ClInclude Include="Photino.Enums.h" />
     <ClInclude Include="Photino.Export.h" />
     <ClInclude Include="Photino.Callbacks.h" />
+    <ClInclude Include="Photino.JavaScriptExecutor.h" />
     <ClInclude Include="Photino.Geometry.h" />
     <ClInclude Include="Photino.h" />
     <ClInclude Include="Photino.InitParams.h" />
@@ -369,8 +372,10 @@
     <ClInclude Include="resource.h" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="Photino.Application.Mac.mm" />
     <None Include="Photino.Application.Mac.AppDelegate.mm" />
     <None Include="Photino.Mac.Browser.mm" />
+    <None Include="Photino.Mac.JavaScriptExecutor.mm" />
     <None Include="Photino.Mac.Dialog.Icons.mm" />
     <None Include="Photino.Mac.Dialog.mm" />
     <None Include="Photino.Application.Mac.Menu.mm" />

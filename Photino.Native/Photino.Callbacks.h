@@ -66,4 +66,15 @@ namespace PhotinoX::Native
     // Photino_SetMenuItemInvokedCallback (Exports.Menu.cpp) and is always last:
     // the export stores it as is and returns it unchanged on every invocation.
     using PhotinoMenuItemInvokedCallback = void (*)(int32_t commandId, void* windowState, void* state);
+
+    // ExecuteScript terminal callback. Added in ABI 13. Invoked exactly once for an accepted
+    // operation, on the UI thread, regardless of the outcome (Ok, JavaScriptException, Closed,
+    // NotSupported, NotAvailable). Strings are UTF-8 and valid only during the callback:
+    // resultJson is non-null only for Ok; exceptionJson carries the JavaScript exception for
+    // JavaScriptException and a diagnostic message for NotSupported, and is null otherwise.
+    // state is the pointer passed to Photino_ExecuteScript. After this callback returns Native
+    // never touches state again, so the caller may free it here. An immediate rejection (any
+    // Photino_ExecuteScript return value other than Ok) does not invoke the callback and the
+    // caller frees state itself.
+    using ScriptCompletedCallback = void (*)(PhotinoScriptStatus status, Utf8String resultJson, Utf8String exceptionJson, void* state);
 }

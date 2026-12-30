@@ -1,4 +1,5 @@
 #include "Photino.h"
+#include "Photino.JavaScriptExecutor.h"
 #include "Photino.Dialog.h"
 #include "Photino.Enums.h"
 #include "Photino.Menu.Backend.h"
@@ -71,7 +72,9 @@ void Photino::Register()
      });
 }
 
-Photino::Photino(PhotinoInitParams* initParams) : platform_(std::make_unique<WindowsState>())
+Photino::Photino(PhotinoInitParams* initParams)
+    : platform_(std::make_unique<WindowsState>()),
+      javaScriptExecutor_(std::make_unique<JavaScriptExecutor>(*this))
 {
     VerifySingleThreadedApartment();
 
@@ -222,6 +225,10 @@ Photino::Photino(PhotinoInitParams* initParams) : platform_(std::make_unique<Win
 
 Photino::~Photino()
 {
+    // A window closed outside the WM_DESTROY path must not leave pending script operations
+    // behind: complete them with Closed before the native operation state goes away.
+    CloseJavaScriptExecutor();
+
     // Nothing asynchronous may come back to a window that no longer exists.
     platform_->webView2AttachToken.reset();
 

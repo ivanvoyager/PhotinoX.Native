@@ -97,6 +97,7 @@ build-photino-mac-universal: generate-version-header | $(DEST_PATH_X64)
 		$(SRC)/Photino.Callbacks.cpp \
 		$(SRC)/Photino.CustomSchemes.cpp \
 		$(SRC)/Photino.Initialization.cpp \
+		$(SRC)/Photino.JavaScriptExecutor.cpp \
 		$(SRC)/Photino.WindowState.cpp \
 		$(SRC)/Photino.Application.cpp \
 		$(SRC)/Photino.Application.Callbacks.cpp \
@@ -115,6 +116,7 @@ build-photino-mac-universal: generate-version-header | $(DEST_PATH_X64)
 		$(SRC)/Photino.Memory.cpp \
 		$(SRC)/Photino.Strings.cpp \
 		$(SRC)/Photino.Mac.Browser.mm \
+		$(SRC)/Photino.Mac.JavaScriptExecutor.mm \
 		$(SRC)/Photino.Mac.Window.mm \
 		$(SRC)/Photino.Application.Mac.Menu.mm \
 		$(SRC)/Photino.Menu.cpp \
@@ -144,6 +146,7 @@ build-photino-linux-x64: generate-version-header | $(DEST_PATH_X64)
 		$(SRC)/Photino.Initialization.cpp \
 		$(SRC)/Photino.Menu.cpp \
 		$(SRC)/Photino.Menu.Runtime.cpp \
+		$(SRC)/Photino.JavaScriptExecutor.cpp \
 		$(SRC)/Photino.WindowState.cpp \
 		$(SRC)/Photino.Application.cpp \
 		$(SRC)/Photino.Application.Callbacks.cpp \
@@ -151,6 +154,7 @@ build-photino-linux-x64: generate-version-header | $(DEST_PATH_X64)
 		$(SRC)/Photino.Application.WindowCollection.cpp \
 		$(SRC)/Photino.Application.Linux.cpp \
 		$(SRC)/Photino.Linux.Browser.cpp \
+		$(SRC)/Photino.Linux.JavaScriptExecutor.cpp \
 		$(SRC)/Photino.Linux.Dialog.cpp \
 		$(SRC)/Photino.Linux.Window.cpp \
 		$(SRC)/Photino.Linux.cpp \
@@ -177,6 +181,7 @@ build-photino-linux-arm64: generate-version-header | $(DEST_PATH_ARM64)
 		$(SRC)/Photino.Initialization.cpp \
 		$(SRC)/Photino.Menu.cpp \
 		$(SRC)/Photino.Menu.Runtime.cpp \
+		$(SRC)/Photino.JavaScriptExecutor.cpp \
 		$(SRC)/Photino.WindowState.cpp \
 		$(SRC)/Photino.Application.cpp \
 		$(SRC)/Photino.Application.Callbacks.cpp \
@@ -184,6 +189,7 @@ build-photino-linux-arm64: generate-version-header | $(DEST_PATH_ARM64)
 		$(SRC)/Photino.Application.WindowCollection.cpp \
 		$(SRC)/Photino.Application.Linux.cpp \
 		$(SRC)/Photino.Linux.Browser.cpp \
+		$(SRC)/Photino.Linux.JavaScriptExecutor.cpp \
 		$(SRC)/Photino.Linux.Dialog.cpp \
 		$(SRC)/Photino.Linux.Window.cpp \
 		$(SRC)/Photino.Linux.cpp \
