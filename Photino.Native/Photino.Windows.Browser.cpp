@@ -860,9 +860,9 @@ HRESULT Photino::HandleScriptAddedOnDocumentCreated(HRESULT result, LPCWSTR id)
     return CompleteWebViewInitialization();
 }
 
-HRESULT Photino::HandleWebMessageReceived(ICoreWebView2* webview, ICoreWebView2WebMessageReceivedEventArgs* args)
+HRESULT Photino::HandleWebMessageReceivedCore(ICoreWebView2WebMessageReceivedEventArgs* args)
 {
-    if (!webview || !args) return E_POINTER;
+    if (!args) return E_POINTER;
 
     wil::unique_cotaskmem_string message;
     HRESULT hr = args->TryGetWebMessageAsString(&message);
@@ -879,6 +879,109 @@ HRESULT Photino::HandleWebMessageReceived(ICoreWebView2* webview, ICoreWebView2W
         sourceUri && sourceUri.get()[0] ? PlatformString(sourceUri.get()) : PlatformString(L"about:blank"));
 
     return S_OK;
+}
+
+// WebView2 raises CoreWebView2.WebMessageReceived only for the main document; a message from an
+// iframe is delivered to that frame's own WebMessageReceived. Both sources run this one path.
+HRESULT Photino::HandleWebMessageReceived(ICoreWebView2* webview, ICoreWebView2WebMessageReceivedEventArgs* args)
+{
+    if (!webview) return E_POINTER;
+    return HandleWebMessageReceivedCore(args);
+}
+
+HRESULT Photino::HandleFrameWebMessageReceived(ICoreWebView2Frame* frame, ICoreWebView2WebMessageReceivedEventArgs* args)
+{
+    if (!frame) return E_POINTER;
+    return HandleWebMessageReceivedCore(args);
+}
+
+HRESULT Photino::SubscribeFrame(ICoreWebView2Frame* frame)
+{
+    if (!frame) return E_POINTER;
+
+    // The subscription belongs to the frame, not to its document: an iframe navigation keeps the
+    // frame and its handler, so messages are neither lost nor duplicated. The attach token makes
+    // the handler a no-op once the window has gone away.
+    wil::com_ptr<ICoreWebView2Frame2> frame2;
+    if (FAILED(frame->QueryInterface(IID_PPV_ARGS(&frame2))) || !frame2)
+        return S_OK; // WebView2 runtime without frame web messages
+
+    EventRegistrationToken webMessageToken = {};
+    if (FAILED(frame2->add_WebMessageReceived(
+            MakeWebView2EventHandler<ICoreWebView2FrameWebMessageReceivedEventHandler>(
+                platform_->webView2AttachToken, this, &Photino::HandleFrameWebMessageReceived)
+                .Get(),
+            &webMessageToken)))
+        return S_OK;
+
+    // An iframe created inside another frame raises FrameCreated on its parent frame, not on the
+    // WebView2, so nested frames are subscribed from the frame that created them.
+    EventRegistrationToken childFrameToken = {};
+    bool hasChildFrameSubscription = false;
+    wil::com_ptr<ICoreWebView2Frame7> frame7;
+    if (SUCCEEDED(frame->QueryInterface(IID_PPV_ARGS(&frame7))) && frame7)
+    {
+        hasChildFrameSubscription = SUCCEEDED(frame7->add_FrameCreated(
+            MakeWebView2EventHandler<ICoreWebView2FrameChildFrameCreatedEventHandler>(
+                platform_->webView2AttachToken, this, &Photino::HandleChildFrameCreated)
+                .Get(),
+            &childFrameToken));
+    }
+
+    // Release both handlers when the frame itself is destroyed. The destroyed callback takes the
+    // frame from its sender argument, so it keeps no reference to the frame it is attached to.
+    EventRegistrationToken destroyedToken = {};
+    if (FAILED(frame->add_Destroyed(
+            Callback<ICoreWebView2FrameDestroyedEventHandler>(
+                [webMessageToken, childFrameToken, hasChildFrameSubscription](
+                    ICoreWebView2Frame* destroyedFrame, IUnknown*) -> HRESULT
+                {
+                    if (!destroyedFrame) return S_OK;
+
+                    wil::com_ptr<ICoreWebView2Frame2> destroyedFrame2;
+                    if (SUCCEEDED(destroyedFrame->QueryInterface(IID_PPV_ARGS(&destroyedFrame2))) && destroyedFrame2)
+                        destroyedFrame2->remove_WebMessageReceived(webMessageToken);
+
+                    if (hasChildFrameSubscription)
+                    {
+                        wil::com_ptr<ICoreWebView2Frame7> destroyedFrame7;
+                        if (SUCCEEDED(destroyedFrame->QueryInterface(IID_PPV_ARGS(&destroyedFrame7))) && destroyedFrame7)
+                            destroyedFrame7->remove_FrameCreated(childFrameToken);
+                    }
+                    return S_OK;
+                }).Get(),
+            &destroyedToken)))
+    {
+        // Without the Destroyed subscription the handlers could not be released with the frame, so
+        // the frame stays unsubscribed instead of leaving a handler that nothing removes.
+        if (hasChildFrameSubscription)
+            frame7->remove_FrameCreated(childFrameToken);
+        frame2->remove_WebMessageReceived(webMessageToken);
+    }
+
+    return S_OK;
+}
+
+HRESULT Photino::HandleFrameCreated(ICoreWebView2* webview, ICoreWebView2FrameCreatedEventArgs* args)
+{
+    if (!webview || !args) return E_POINTER;
+
+    wil::com_ptr<ICoreWebView2Frame> frame;
+    if (FAILED(args->get_Frame(&frame)) || !frame)
+        return S_OK;
+
+    return SubscribeFrame(frame.get());
+}
+
+HRESULT Photino::HandleChildFrameCreated(ICoreWebView2Frame* parent, ICoreWebView2FrameCreatedEventArgs* args)
+{
+    if (!parent || !args) return E_POINTER;
+
+    wil::com_ptr<ICoreWebView2Frame> frame;
+    if (FAILED(args->get_Frame(&frame)) || !frame)
+        return S_OK;
+
+    return SubscribeFrame(frame.get());
 }
 
 HRESULT Photino::HandleNavigationStarting(ICoreWebView2* webview, ICoreWebView2NavigationStartingEventArgs* args)
@@ -1195,6 +1298,20 @@ HRESULT Photino::HandleWebViewControllerCreated(HRESULT result, ICoreWebView2Con
             .Get(),
         &webMessageToken);
     if (FAILED(hr)) return hr;
+
+    // Messages from an iframe never reach CoreWebView2.WebMessageReceived: they are raised on the
+    // frame's own event, so every frame is subscribed when WebView2 creates it.
+    wil::com_ptr<ICoreWebView2_4> webview4;
+    if (SUCCEEDED(platform_->webViewWindow->QueryInterface(IID_PPV_ARGS(&webview4))) && webview4)
+    {
+        EventRegistrationToken frameCreatedToken;
+        hr = webview4->add_FrameCreated(
+            MakeWebView2EventHandler<ICoreWebView2FrameCreatedEventHandler>(
+                platform_->webView2AttachToken, this, &Photino::HandleFrameCreated)
+                .Get(),
+            &frameCreatedToken);
+        if (FAILED(hr)) return hr;
+    }
 
     EventRegistrationToken navigationStartingToken;
     hr = platform_->webViewWindow->add_NavigationStarting(
