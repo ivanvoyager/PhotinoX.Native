@@ -238,22 +238,44 @@ namespace
         return false;
     }
 
-    void HandleWebMessage(WebKitUserContentManager* contentManager, WebKitJavascriptResult* jsResult, gpointer arg)
+    constexpr const char* WebMessageHostWorld = "PhotinoHost";
+    constexpr const char* WebMessageHandlerName = "PhotinoWebMessage";
+
+    // WebKitGTK does not report the sending frame to script-message handlers, so the page world
+    // dispatches a DOM event and the isolated-world relay below posts the sender URL, origin and
+    // message. The page world cannot call PhotinoWebMessage directly.
+    void HandleWebMessage(WebKitUserContentManager*, WebKitJavascriptResult* jsResult, gpointer arg)
     {
         auto instance = static_cast<Photino*>(arg);
         if (!instance || !jsResult) return;
 
         JSCValue* jsValue = webkit_javascript_result_get_js_value(jsResult);
-        if (!jsValue || !jsc_value_is_string(jsValue)) return;
+        if (!jsValue || !jsc_value_is_array(jsValue)) return;
 
-        gchar* strValue = jsc_value_to_string(jsValue);
-        if (!strValue) return;
+        JSCValue* hrefValue = jsc_value_object_get_property_at_index(jsValue, 0);
+        JSCValue* originValue = jsc_value_object_get_property_at_index(jsValue, 1);
+        JSCValue* messageValue = jsc_value_object_get_property_at_index(jsValue, 2);
 
-        auto webView = WEBKIT_WEB_VIEW(instance->Platform().webview);
+        if (hrefValue && originValue && messageValue &&
+            jsc_value_is_string(hrefValue) &&
+            jsc_value_is_string(originValue) &&
+            jsc_value_is_string(messageValue))
+        {
+            gchar* href = jsc_value_to_string(hrefValue);
+            gchar* message = jsc_value_to_string(messageValue);
 
-        instance->InvokeWebMessageReceived(PlatformString(strValue), GetCurrentWebViewUri(webView));
+            if (href && message)
+                instance->InvokeWebMessageReceived(PlatformString(message), PlatformString(href));
 
-        g_free(strValue);
+            g_free(href);
+            g_free(message);
+        }
+
+        // originValue is validated and carried for the future trusted-origin ABI; it is not
+        // exposed through the public web message API yet.
+        if (hrefValue) g_object_unref(hrefValue);
+        if (originValue) g_object_unref(originValue);
+        if (messageValue) g_object_unref(messageValue);
     }
 
     PlatformString GetNavigationActionUri(WebKitNavigationAction* navigationAction)
@@ -1122,14 +1144,14 @@ bool Photino::EnsureWebViewAttached()
     gtk_container_add(GTK_CONTAINER(platform_->window), platform_->webview);
     gtk_widget_show(platform_->webview);
 
-    WebKitUserScriptPtr script(webkit_user_script_new(
+    WebKitUserScriptPtr pageScript(webkit_user_script_new(
         "window.__receiveMessageCallbacks = [];"
         "window.__dispatchMessageCallback = function(message) {"
         "	window.__receiveMessageCallbacks.forEach(function(callback) { callback(message); });"
         "};"
         "window.external = {"
         "	sendMessage: function(message) {"
-        "		window.webkit.messageHandlers.Photinointerop.postMessage(message);"
+        "		window.dispatchEvent(new CustomEvent('photino-host-message', { detail: message }));"
         "	},"
         "	receiveMessage: function(callback) {"
         "		window.__receiveMessageCallbacks.push(callback);"
@@ -1140,12 +1162,32 @@ bool Photino::EnsureWebViewAttached()
         nullptr,
         nullptr));
 
-    if (!script)
+    if (!pageScript)
         return false;
 
-    webkit_user_content_manager_add_script(contentManager.get(), script.get());
+    webkit_user_content_manager_add_script(contentManager.get(), pageScript.get());
 
-    g_signal_connect(contentManager.get(), "script-message-received::Photinointerop",
+    // The relay runs in the isolated world in every frame, so the sender URL and origin are read
+    // from that frame's own location instead of from the event payload. Page-world script can
+    // dispatch the same event on purpose, which only lets it send a message tagged with its own
+    // URL - the same power window.external.sendMessage already gives it.
+    WebKitUserScriptPtr relayScript(webkit_user_script_new_for_world(
+        "window.addEventListener('photino-host-message', function(event) {"
+        "	if (event.target !== window || typeof event.detail !== 'string') return;"
+        "	window.webkit.messageHandlers.PhotinoWebMessage.postMessage([window.location.href, window.origin, event.detail]);"
+        "});",
+        WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES,
+        WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,
+        WebMessageHostWorld,
+        nullptr,
+        nullptr));
+
+    if (!relayScript)
+        return false;
+
+    webkit_user_content_manager_add_script(contentManager.get(), relayScript.get());
+
+    g_signal_connect(contentManager.get(), "script-message-received::PhotinoWebMessage",
                      G_CALLBACK(HandleWebMessage),
                      this);
 
@@ -1176,7 +1218,8 @@ bool Photino::EnsureWebViewAttached()
                      G_CALLBACK(on_webview_zoom_level_changed),
                      this);
 
-    if (!webkit_user_content_manager_register_script_message_handler(contentManager.get(), "Photinointerop"))
+    if (!webkit_user_content_manager_register_script_message_handler_in_world(
+            contentManager.get(), WebMessageHandlerName, WebMessageHostWorld))
         return false;
 
     g_signal_connect(platform_->webview, "context-menu",
