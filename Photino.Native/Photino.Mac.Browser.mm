@@ -710,10 +710,13 @@ void Photino::AttachWebView()
 			"	}"
 			"};";
 
+    // window.external is the documented way for WebView content to reach the host, so it is
+    // injected into every frame; a message from an iframe arrives with that frame's
+    // frameInfo.request.URL as the sender URI.
     WKUserScript* initScript = [[WKUserScript alloc]
         initWithSource: initScriptSource
         injectionTime: WKUserScriptInjectionTimeAtDocumentStart
-        forMainFrameOnly:YES];
+        forMainFrameOnly:NO];
     if (!initScript)
         std::abort();
 
