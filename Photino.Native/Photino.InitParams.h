@@ -143,8 +143,8 @@ namespace PhotinoX::Native
     // Other platforms have no such requirement.
     struct PhotinoInitParams
     {
-        // ABI 13 adds Photino_ExecuteScript and the script completion callback.
-        static constexpr int NativeAbiVersion = 13;
+        // ABI 14 extends the web message callback with the sender's security origin.
+        static constexpr int NativeAbiVersion = 14;
 
         int Size;                                           // #1
         int AbiVersion;                                     // #2

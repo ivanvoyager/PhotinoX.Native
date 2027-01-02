@@ -262,17 +262,19 @@ namespace
             jsc_value_is_string(messageValue))
         {
             gchar* href = jsc_value_to_string(hrefValue);
+            gchar* origin = jsc_value_to_string(originValue);
             gchar* message = jsc_value_to_string(messageValue);
 
+            // origin is the isolated world's window.origin for this frame: "null" for an opaque
+            // origin, otherwise the serialized security origin. All three values are already UTF-8.
             if (href && message)
-                instance->InvokeWebMessageReceived(PlatformString(message), PlatformString(href));
+                instance->InvokeWebMessageReceived(message, href, origin);
 
             g_free(href);
+            g_free(origin);
             g_free(message);
         }
 
-        // originValue is validated and carried for the future trusted-origin ABI; it is not
-        // exposed through the public web message API yet.
         if (hrefValue) g_object_unref(hrefValue);
         if (originValue) g_object_unref(originValue);
         if (messageValue) g_object_unref(messageValue);

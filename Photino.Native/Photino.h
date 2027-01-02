@@ -431,7 +431,11 @@ namespace PhotinoX::Native
         void InvokeMinimized() const noexcept;
         void InvokeFullScreenChanged(bool fullScreen) const noexcept;
         void InvokeStateChanged(PhotinoWindowState oldState, PhotinoWindowState newState) const noexcept;
-        void InvokeWebMessageReceived(const PlatformString& message, const PlatformString& uri) const noexcept;
+        // All three strings are UTF-8 owned by the caller for the duration of the call; the platform
+        // backend converts to UTF-8 before calling. origin is the serialized security origin of the
+        // sending document ("null" for a confirmed opaque origin) or nullptr when the engine cannot
+        // report one; see Photino.Callbacks.h.
+        void InvokeWebMessageReceived(Utf8String message, Utf8String uri, Utf8String origin) const noexcept;
         void* InvokeCustomScheme(Utf8String url, int* numBytes, Utf8String* contentType) const noexcept;
         bool InvokeNavigationStarting(const PlatformString& uri) const noexcept;
         bool InvokeNewWindowRequested(const PlatformString& uri) const noexcept;

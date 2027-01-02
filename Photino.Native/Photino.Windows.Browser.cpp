@@ -874,9 +874,13 @@ HRESULT Photino::HandleWebMessageReceivedCore(ICoreWebView2WebMessageReceivedEve
     if (FAILED(hr))
         return hr;
 
-    InvokeWebMessageReceived(
-        message ? PlatformString(message.get()) : PlatformString(),
+    // WebView2 does not expose the sending frame's security origin to the message callback and
+    // get_Source() is only a document URL, so the origin is reported as unknown. The strings arrive
+    // as UTF-16, so they are converted to UTF-8 here.
+    const std::string utf8Message = ToUtf8String(message ? PlatformString(message.get()) : PlatformString());
+    const std::string utf8Uri = ToUtf8String(
         sourceUri && sourceUri.get()[0] ? PlatformString(sourceUri.get()) : PlatformString(L"about:blank"));
+    InvokeWebMessageReceived(utf8Message.c_str(), utf8Uri.c_str(), nullptr);
 
     return S_OK;
 }

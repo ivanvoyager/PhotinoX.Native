@@ -26,7 +26,12 @@ namespace PhotinoX::Native
     using MinimizedCallback = VoidStateCallback;
     using FullScreenChangedCallback = void (*)(bool fullScreen, void* state);
     using StateChangedCallback = void (*)(PhotinoWindowState oldState, PhotinoWindowState newState, void* state);
-    using WebMessageReceivedCallback = void (*)(Utf8String message, Utf8String uri, void* state);
+    // Web message from WebView content. ABI 14 adds origin, the serialized security origin of the
+    // sending document ("scheme://host[:port]"), the literal string "null" for a confirmed opaque
+    // origin (sandboxed iframe, data: document), or nullptr when the engine cannot report a
+    // trustworthy origin (currently always on Windows). origin is never derived from uri: see the
+    // platform notes in ARCHITECTURE.md. All strings are UTF-8 and valid only during the callback.
+    using WebMessageReceivedCallback = void (*)(Utf8String message, Utf8String uri, Utf8String origin, void* state);
     using CustomSchemeCallback = void* (*)(Utf8String url, int* numBytes, Utf8String* contentType, void* state);
     using NavigationStartingCallback = bool (*)(Utf8String uri, void* state); // returns true to cancel
     using NewWindowRequestedCallback = bool (*)(Utf8String uri, void* state); // returns true when handled

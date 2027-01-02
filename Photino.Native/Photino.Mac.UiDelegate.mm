@@ -5,6 +5,35 @@
 
 using namespace PhotinoX::Native;
 
+namespace
+{
+    // Serializes the engine-reported security origin the way window.origin does: the default port
+    // of the scheme is omitted, an opaque origin is reported as the literal "null" by the caller.
+    std::string FormatSecurityOrigin(NSString* protocol, NSString* host, NSInteger port)
+    {
+        std::string origin = protocol ? protocol.UTF8String : "";
+        origin += "://";
+        origin += host ? host.UTF8String : "";
+
+        NSInteger defaultPort = 0;
+        if ([protocol caseInsensitiveCompare:@"http"] == NSOrderedSame ||
+            [protocol caseInsensitiveCompare:@"ws"] == NSOrderedSame)
+            defaultPort = 80;
+        else if ([protocol caseInsensitiveCompare:@"https"] == NSOrderedSame ||
+                 [protocol caseInsensitiveCompare:@"wss"] == NSOrderedSame)
+            defaultPort = 443;
+        else if ([protocol caseInsensitiveCompare:@"ftp"] == NSOrderedSame)
+            defaultPort = 21;
+
+        if (port > 0 && port != defaultPort)
+        {
+            origin += ':';
+            origin += std::to_string(static_cast<long long>(port));
+        }
+        return origin;
+    }
+}
+
 @implementation UiDelegate
 
 - (id)init
@@ -34,9 +63,32 @@ using namespace PhotinoX::Native;
     NSString* uri = url.absoluteString;
     const char* uriUtf8 = uri ? [uri UTF8String] : nullptr;
 
+    // The origin comes from the sending frame's WKSecurityOrigin. An existing origin object with an
+    // empty protocol or host is a confirmed opaque origin ("null"); a missing frame info or security
+    // origin stays unknown (nullptr). It is never derived from the URL.
+    std::string origin;
+    const char* originUtf8 = nullptr;
+    WKFrameInfo* frameInfo = message.frameInfo;
+    if (frameInfo)
+    {
+        WKSecurityOrigin* securityOrigin = frameInfo.securityOrigin;
+        if (securityOrigin)
+        {
+            NSString* originProtocol = [securityOrigin protocol];
+            NSString* originHost = [securityOrigin host];
+            if (originProtocol.length == 0 || originHost.length == 0)
+                origin = "null";
+            else
+                origin = FormatSecurityOrigin(originProtocol, originHost, [securityOrigin port]);
+            originUtf8 = origin.c_str();
+        }
+    }
+
+    // The strings are already UTF-8 and stay alive for the duration of the callback.
     photino->InvokeWebMessageReceived(
-        PlatformString(messageUtf8),
-        uriUtf8 && *uriUtf8 ? PlatformString(uriUtf8) : PlatformString("about:blank"));
+        messageUtf8,
+        uriUtf8 && *uriUtf8 ? uriUtf8 : "about:blank",
+        originUtf8);
 }
 
 - (WKWebView*)webView:(WKWebView*)webView

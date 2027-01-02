@@ -80,15 +80,15 @@ void Photino::InvokeStateChanged(PhotinoWindowState oldState, PhotinoWindowState
     if (stateChangedCallback_) stateChangedCallback_(oldState, newState, callbackState_);
 }
 
-void Photino::InvokeWebMessageReceived(const PlatformString& message, const PlatformString& uri) const noexcept
+void Photino::InvokeWebMessageReceived(Utf8String message, Utf8String uri, Utf8String origin) const noexcept
 {
     if (!webMessageReceivedCallback_)
         return;
 
-    std::string utf8Message = ToUtf8String(message);
-    std::string utf8Uri = ToUtf8String(uri);
-
-    webMessageReceivedCallback_(utf8Message.c_str(), utf8Uri.c_str(), callbackState_);
+    // The platform backend hands over UTF-8 strings, so nothing is converted here. origin is
+    // passed through as is: nullptr stays "unknown" and the literal "null" stays a confirmed
+    // opaque origin.
+    webMessageReceivedCallback_(message, uri, origin, callbackState_);
 }
 
 void* Photino::InvokeCustomScheme(Utf8String url, int* numBytes, Utf8String* contentType) const noexcept
